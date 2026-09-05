@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "buses": {
+      ".read": true,
+      "$busId": {
+        ".write": "auth != null && root.child('drivers').child(auth.uid).child('busId').val() === $busId",
+        ".validate": "newData.hasChildren(['busId', 'latitude', 'longitude', 'timestamp', 'status']) && newData.child('busId').val() === $busId"
+      }
+    },
+    "drivers": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "system": {
+      ".read": true,
+      ".write": false
+    }
+  }
+}

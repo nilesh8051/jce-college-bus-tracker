@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Cockpit | JCE College Bus Tracker</title>
+    <meta name="description"
+        content="Driver GPS transmitter cockpit for JCE College buses. Broadcast accurate real-time smartphone GPS to students.">
+
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/driver.css">
+
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>">
+</head>
+
+<body class="driver-app-layout">
+
+    <!-- Top Navigation Header -->
+    <header class="driver-navbar">
+        <a href="index.html" class="brand-link">
+            <div class="brand-logo" style="background:linear-gradient(135deg, #d97706 0%, #f59e0b 100%);">🚌</div>
+            <div class="brand-text">
+                <h1>JCE DRIVER COCKPIT</h1>
+                <p>GPS Transmitter Unit</p>
+            </div>
+        </a>
+        <nav class="nav-links">
+            <a href="student.html" class="nav-btn nav-btn-secondary"
+                style="background:#334155;color:#f8fafc;border-color:#475569;">👨‍🎓 Student Map</a>
+            <a href="#" id="btn-nav-logout" class="nav-btn nav-btn-secondary hidden"
+                style="background:#ef4444;color:#fff;border-color:#dc2626;">🚪 Logout</a>
+        </nav>
+    </header>
+
+    <!-- Configuration Reminder Banner -->
+    <div id="config-banner" class="config-banner hidden" style="background:#451a03;color:#fde68a;border-color:#78350f;">
+        <span>⚠️ <strong>Notice:</strong> Paste your Firebase Project credentials into
+            <code>js/firebase-config.js</code> to enable driver authentication and live database sync.</span>
+    </div>
+
+    <!-- VIEW 1: DRIVER AUTHENTICATION (Shown when logged out) -->
+    <div id="auth-view" class="auth-wrapper">
+        <div class="auth-card">
+
+            <div class="auth-header">
+                <div class="auth-icon-circle">🚌</div>
+                <h2>Driver Sign In</h2>
+                <p>Enter your assigned driver email and password</p>
+            </div>
+
+            <div id="auth-error-box" class="auth-error-box hidden">
+                <!-- Error text injected dynamically -->
+            </div>
+
+            <form id="driver-login-form" class="auth-form">
+                <div class="form-group">
+                    <label for="login-email">Driver Email</label>
+                    <input type="email" id="login-email" class="form-control" placeholder="driver01@jce.ac.in" required
+                        autocomplete="email">
+                </div>
+
+                <div class="form-group">
+                    <label for="login-password">Password</label>
+                    <input type="password" id="login-password" class="form-control" placeholder="••••••••" required
+                        autocomplete="current-password">
+                </div>
+
+                <button type="submit" id="btn-login-submit" class="btn-auth-submit">
+                    <span>🚀 Driver Login</span>
+                </button>
+            </form>
+
+            <!-- Quick Account Reference for 10 Drivers -->
+            <div class="demo-accounts-helper">
+                <h4>📋 Driver Fleet Assignment Guide</h4>
+                <p style="margin-bottom:0.4rem;">Each driver account is pre-mapped to their assigned bus route:</p>
+                <p><code>driver01@jce.ac.in</code> ➔ <strong>BUS_01</strong></p>
+                <p><code>driver02@jce.ac.in</code> ➔ <strong>BUS_02</strong></p>
+                <p>...up to <code>driver10@jce.ac.in</code> ➔ <strong>BUS_10</strong></p>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- VIEW 2: DRIVER COCKPIT (Shown when authenticated) -->
+    <main id="cockpit-view" class="cockpit-container hidden">
+
+        <!-- Bus & Driver Assigned Banner -->
+        <section class="cockpit-banner">
+            <div>
+                <div id="cockpit-bus-badge" class="bus-badge-giant">🚌 BUS 01</div>
+                <div id="cockpit-bus-route" style="font-size:0.82rem;color:#cbd5e1;margin-top:0.25rem;">Route: Campus ⇄
+                    City Central</div>
+            </div>
+            <div class="driver-account-meta">
+                <span>Driver:</span>
+                <strong id="cockpit-driver-email">driver01@jce.ac.in</strong>
+            </div>
+        </section>
+
+        <!-- Status Indicators (Network + GPS State) -->
+        <section class="status-indicators-bar">
+
+            <!-- Network Connection Pill -->
+            <div id="indicator-network-card" class="indicator-card state-online">
+                <div class="indicator-icon-pill">📶</div>
+                <div class="indicator-text">
+                    <span class="indicator-label">Internet Status</span>
+                    <span id="indicator-network-value" class="indicator-value">🟢 Connected</span>
+                </div>
+            </div>
+
+            <!-- GPS State Pill -->
+            <div id="indicator-gps-card" class="indicator-card state-waiting">
+                <div class="indicator-icon-pill">📍</div>
+                <div class="indicator-text">
+                    <span class="indicator-label">GPS Status</span>
+                    <span id="indicator-gps-value" class="indicator-value">🟡 Ready to Start</span>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- Dynamic Alert / Error Banner -->
+        <div id="driver-alert-banner" class="driver-error-banner hidden">
+            <!-- Dynamic alerts -->
+        </div>
+
+        <!-- Telemetry HUD Card -->
+        <section class="telemetry-hud-card">
+            <div class="hud-header">
+                <div class="hud-title">
+                    <span>📡 Live Telemetry HUD</span>
+                </div>
+                <div class="hud-last-update">
+                    <span id="wakelock-status-badge"
+                        style="background:#334155;padding:2px 8px;border-radius:4px;font-size:0.75rem;">Display
+                        Normal</span>
+                </div>
+            </div>
+
+            <div class="hud-grid">
+
+                <!-- Speed -->
+                <div class="hud-cell">
+                    <span class="hud-cell-label">Current Speed</span>
+                    <div id="hud-speed" class="hud-cell-value speed">0 km/h</div>
+                </div>
+
+                <!-- GPS Accuracy -->
+                <div class="hud-cell">
+                    <span class="hud-cell-label">GPS Accuracy</span>
+                    <div id="hud-accuracy" class="hud-cell-value">-- m</div>
+                </div>
+
+                <!-- Latitude -->
+                <div class="hud-cell">
+                    <span class="hud-cell-label">Latitude</span>
+                    <div id="hud-lat" class="hud-cell-value">Waiting...</div>
+                </div>
+
+                <!-- Longitude -->
+                <div class="hud-cell">
+                    <span class="hud-cell-label">Longitude</span>
+                    <div id="hud-lng" class="hud-cell-value">Waiting...</div>
+                </div>
+
+                <!-- Heading -->
+                <div class="hud-cell">
+                    <span class="hud-cell-label">Compass Heading</span>
+                    <div id="hud-heading" class="hud-cell-value">--°</div>
+                </div>
+
+                <!-- Transmission Status and Count -->
+                <div class="hud-cell">
+                    <span class="hud-cell-label">Firebase Transmission</span>
+                    <div id="hud-last-update-time" class="hud-cell-value" style="font-size:0.92rem;color:#94a3b8;">Trip
+                        Not Started</div>
+                    <span id="hud-transmit-count" style="font-size:0.75rem;color:#64748b;margin-top:2px;">0 successful
+                        uploads</span>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Phase 1 Diagnostics Area -->
+        <section class="diagnostic-card">
+            <div class="diagnostic-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+                <span>🛠️ Driver Telemetry Diagnostics</span>
+                <button type="button" id="btn-toggle-test-accuracy" class="btn-test-mode-toggle">
+                    🧪 INDOOR TEST MODE
+                </button>
+            </div>
+            <div class="diagnostic-grid">
+                <div class="diag-item">
+                    <span>GPS Fix:</span>
+                    <strong id="diag-gps-status">⚫ IDLE</strong>
+                </div>
+                <div class="diag-item">
+                    <span>GPS Accuracy:</span>
+                    <strong id="diag-gps-accuracy">N/A</strong>
+                </div>
+                <div class="diag-item">
+                    <span>Accuracy Limit:</span>
+                    <strong id="diag-accuracy-limit">±80m</strong>
+                </div>
+                <div class="diag-item">
+                    <span>Firebase RTDB:</span>
+                    <strong id="diag-db-status">🟢 CONNECTED</strong>
+                </div>
+                <div class="diag-item">
+                    <span>Assigned Bus:</span>
+                    <strong id="diag-assigned-bus">BUS_01</strong>
+                </div>
+                <div class="diag-item">
+                    <span>DB Mapping:</span>
+                    <strong id="diag-mapping-status">Checking...</strong>
+                </div>
+                <div class="diag-item">
+                    <span>Last GPS Fix:</span>
+                    <strong id="diag-last-gps-fix">Never</strong>
+                </div>
+                <div class="diag-item">
+                    <span>Last Upload:</span>
+                    <strong id="diag-last-write">Never (0 uploads)</strong>
+                </div>
+                <div class="diag-item">
+                    <span>Uploads Sent:</span>
+                    <strong id="diag-transmit-count">0 writes</strong>
+                </div>
+                <div class="diag-item">
+                    <span>Pipeline State:</span>
+                    <strong id="diag-transmission-state">⚫ IDLE</strong>
+                </div>
+                <div class="diag-item full-span">
+                    <span>Authenticated Driver UID:</span>
+                    <code id="diag-driver-uid"
+                        style="color:#fde68a;font-size:0.75rem;word-break:break-all;">Not logged in</code>
+                </div>
+            </div>
+        </section>
+
+        <!-- Big Touch Controls for Vehicle Mount -->
+        <section class="cockpit-controls">
+            <button id="btn-start-trip" class="btn-big-action btn-start-trip">
+                <span>🚀 START TRIP</span>
+            </button>
+
+            <button id="btn-stop-trip" class="btn-big-action btn-stop-trip hidden">
+                <span>🛑 STOP TRIP</span>
+            </button>
+        </section>
+
+        <!-- Operating Advisory Card -->
+        <section class="advisory-card">
+            <p><strong>📱 Driver Guidelines &amp; Browser Note:</strong></p>
+            <p>&bull; Keep this browser tab in the foreground with your smartphone mounted on the dashboard.</p>
+            <p>&bull; Screen WakeLock is active to prevent display timeout while the trip is running.</p>
+            <p>&bull; Always plug your smartphone into a vehicle USB charger during active routes.</p>
+        </section>
+
+    </main>
+
+    <!-- Firebase Compat SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+
+    <!-- Application Scripts -->
+    <script src="js/firebase-config.js?v=20260905_3"></script>
+    <script src="js/auth.js?v=20260905_3"></script>
+    <script src="js/driver.js?v=20260905_3"></script>
+</body>
+
+</html>

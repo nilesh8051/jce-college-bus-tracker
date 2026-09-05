@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JCE College Bus Tracker | Real-Time Transit</title>
+    <meta name="description"
+        content="Free real-time college bus tracking portal for JCE College students and drivers. Powered by smartphone GPS and Firebase.">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>">
+</head>
+
+<body>
+
+    <!-- Top Navigation Header -->
+    <header class="top-navbar">
+        <a href="index.html" class="brand-link">
+            <div class="brand-logo">JCE</div>
+            <div class="brand-text">
+                <h1>JCE COLLEGE BUS TRACKER</h1>
+                <p>Real-Time Campus Transit System</p>
+            </div>
+        </a>
+        <nav class="nav-links">
+            <a href="student.html" class="nav-btn nav-btn-secondary">👨‍🎓 Student Map</a>
+            <a href="driver.html" class="nav-btn nav-btn-primary">🚌 Driver Portal</a>
+        </nav>
+    </header>
+
+    <!-- Configuration Reminder Banner (shown if config not set) -->
+    <div id="config-banner" class="config-banner hidden">
+        <span>⚠️ <strong>Firebase Setup Required:</strong> Please paste your Firebase Project credentials into
+            <code>js/firebase-config.js</code> to enable live database synchronization.</span>
+    </div>
+
+    <!-- Main Landing Hero Section -->
+    <main class="landing-hero">
+        <div class="hero-container">
+
+            <div class="hero-badge">
+                <span>📍 Live Transit Network</span>
+            </div>
+
+            <h2 class="hero-title">JCE COLLEGE BUS TRACKER</h2>
+            <p class="hero-subtitle">
+                Official real-time bus tracking system for JCE College. Track all 10 college transit routes live from
+                any smartphone or computer with zero delays.
+            </p>
+
+            <!-- Two Large Action Cards -->
+            <div class="portal-grid">
+
+                <!-- Student View Card -->
+                <a href="student.html" class="portal-card student-card">
+                    <div class="portal-icon-wrapper">
+                        <span>👨‍🎓</span>
+                    </div>
+                    <h3>STUDENT VIEW</h3>
+                    <p>Open the interactive live map. View real-time GPS locations, speed, and arrival status for all 10
+                        college buses without logging in.</p>
+                    <div class="portal-btn">
+                        <span>Open Live Map</span>
+                        <span>➔</span>
+                    </div>
+                </a>
+
+                <!-- Driver View Card -->
+                <a href="driver.html" class="portal-card driver-card">
+                    <div class="portal-icon-wrapper">
+                        <span>🚌</span>
+                    </div>
+                    <h3>DRIVER VIEW</h3>
+                    <p>Driver login portal. Turn your smartphone into a dedicated transit GPS beacon with high accuracy
+                        and smart trip controls.</p>
+                    <div class="portal-btn">
+                        <span>Driver Login & Cockpit</span>
+                        <span>➔</span>
+                    </div>
+                </a>
+
+            </div>
+
+            <!-- Features Highlights Grid -->
+            <div class="features-container">
+                <div class="feature-item">
+                    <div class="feature-icon">⚡</div>
+                    <div>
+                        <h4>Real-Time Precision</h4>
+                        <p>High-accuracy GPS updates every 2–5 seconds directly to the student map.</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">🔒</div>
+                    <div>
+                        <h4>Secure Driver Isolation</h4>
+                        <p>Drivers can broadcast telemetry only to their verified assigned bus route.</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">📶</div>
+                    <div>
+                        <h4>Freshness & Offline Logic</h4>
+                        <p>Automatic stale and offline detection ensures students never see outdated data.</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">💰</div>
+                    <div>
+                        <h4>₹0 Additional Cost</h4>
+                        <p>100% free-tier architecture utilizing smartphone GPS, Firebase, and OpenStreetMap.</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Site Footer -->
+    <footer class="site-footer">
+        <p><strong>JCE College</strong> &bull; Real-Time Bus Tracking System</p>
+        <p class="credits">Phase 1 &bull; 10 Transit Routes (BUS_01 to BUS_10) &bull; Built with Leaflet &amp; Firebase
+            Realtime Database</p>
+    </footer>
+
+    <!-- Scripts -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    <script src="js/firebase-config.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const banner = document.getElementById('config-banner');
+            if (!window.isFirebaseConfigured() && banner) {
+                banner.classList.remove('hidden');
+            }
+        });
+    </script>
+</body>
+
+</html>

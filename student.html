@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Bus Map | JCE College Bus Tracker</title>
+    <meta name="description" content="Track JCE College buses in real-time. Live GPS locations, speed, and arrival status for all 10 campus routes.">
+    
+    <!-- Base & Student Stylesheets -->
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/student.css">
+    
+    <!-- Leaflet CSS (Free OpenStreetMap library, no API key needed) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>">
+</head>
+<body class="student-app-layout">
+
+    <!-- Top Navigation -->
+    <header class="top-navbar">
+        <a href="index.html" class="brand-link">
+            <div class="brand-logo">JCE</div>
+            <div class="brand-text">
+                <h1>JCE COLLEGE BUS TRACKER</h1>
+                <p>Live Student Map Portal</p>
+            </div>
+        </a>
+        <nav class="nav-links">
+            <a href="index.html" class="nav-btn nav-btn-secondary">🏠 Home</a>
+            <a href="driver.html" class="nav-btn nav-btn-primary">🚌 Driver View</a>
+        </nav>
+    </header>
+
+    <!-- Configuration Reminder Banner -->
+    <div id="config-banner" class="config-banner hidden">
+        <span>⚠️ <strong>Notice:</strong> Firebase configuration is currently using placeholder credentials. Please paste your actual keys into <code>js/firebase-config.js</code> to connect live updates.</span>
+    </div>
+
+    <!-- Fleet Status Summary Bar -->
+    <section class="fleet-stats-bar">
+        <div class="stats-group">
+            <div class="stat-pill total">
+                <span>Fleet:</span>
+                <strong id="stat-total-count">10</strong>
+            </div>
+            <div class="stat-pill live-stat">
+                <span class="pulse-dot"></span>
+                <span>Live:</span>
+                <strong id="stat-live-count">0</strong>
+            </div>
+            <div class="stat-pill stale-stat">
+                <span>Delayed:</span>
+                <strong id="stat-stale-count">0</strong>
+            </div>
+            <div class="stat-pill offline-stat">
+                <span>Inactive:</span>
+                <strong id="stat-offline-count">10</strong>
+            </div>
+
+            <!-- Live Diagnostic Status Indicator -->
+            <div class="stat-pill connection-stat">
+                <span>Firebase:</span>
+                <strong id="student-diag-db" style="color:#10b981;">🟢 CONNECTED</strong>
+            </div>
+            <div class="stat-pill connection-stat">
+                <span>RTDB Listener:</span>
+                <strong id="student-diag-listener" style="color:#10b981;">🟢 LISTENING</strong>
+            </div>
+            <div class="stat-pill connection-stat">
+                <span>Buses Received:</span>
+                <strong id="student-diag-buses">0 / 10</strong>
+            </div>
+            <div class="stat-pill connection-stat">
+                <span>Last Event:</span>
+                <strong id="student-diag-last-event" style="font-weight:600;">Waiting for updates...</strong>
+            </div>
+        </div>
+
+        <div class="view-controls">
+            <button id="btn-recenter-map" class="btn-map-control" title="Fit all active buses in view">
+                <span>🎯 Recenter Fleet</span>
+            </button>
+        </div>
+    </section>
+
+    <!-- Main Map and Bus List Split View -->
+    <main class="student-main-content">
+        
+        <!-- Collapsible Sidebar Bus Directory -->
+        <aside id="bus-sidebar" class="bus-sidebar">
+            <div class="sidebar-header">
+                <h2>
+                    <span>College Bus Fleet</span>
+                    <span style="font-size:0.8rem;color:var(--text-muted);font-weight:500;">10 Routes</span>
+                </h2>
+                <div class="filter-wrapper">
+                    <span class="filter-icon">🔍</span>
+                    <input type="text" id="bus-filter-input" class="filter-input" placeholder="Search Bus ID or Route..." autocomplete="off">
+                </div>
+            </div>
+
+            <!-- Dynamic Bus List Items Container -->
+            <div id="bus-list-container" class="bus-list">
+                <!-- Populated dynamically by js/student.js -->
+            </div>
+        </aside>
+
+        <!-- Leaflet Map Viewport -->
+        <div class="map-viewport-container">
+            <div id="map"></div>
+            
+            <!-- Mobile Toggle Button for Sidebar Drawer -->
+            <button id="mobile-sidebar-toggle" class="mobile-sidebar-toggle">
+                <span>📋 Bus List</span>
+            </button>
+        </div>
+
+    </main>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Firebase Compat SDKs (Free & Standalone) -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    
+    <!-- Application Scripts -->
+    <script src="js/firebase-config.js?v=20260905_3"></script>
+    <script src="js/student.js?v=20260905_3"></script>
+</body>
+</html>

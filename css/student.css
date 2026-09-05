@@ -1,0 +1,472 @@
+/* ==========================================================================
+   JCE COLLEGE BUS TRACKER - STUDENT PORTAL STYLES
+   ========================================================================== */
+
+.student-app-layout {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* Fleet Metrics Ticker Bar */
+.fleet-stats-bar {
+    background: #ffffff;
+    border-bottom: 1px solid var(--border-color);
+    padding: 0.6rem 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    z-index: 500;
+}
+
+.stats-group {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.75rem;
+    background: var(--bg-card-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-full);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.stat-pill.total {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: var(--primary-light);
+}
+
+.stat-pill.live-stat {
+    background: var(--status-live-bg);
+    border-color: var(--status-live-border);
+    color: #065f46;
+}
+
+.stat-pill.stale-stat {
+    background: var(--status-stale-bg);
+    border-color: var(--status-stale-border);
+    color: #92400e;
+}
+
+.stat-pill.offline-stat {
+    background: var(--status-offline-bg);
+    border-color: var(--status-offline-border);
+    color: #334155;
+}
+
+.stat-pill.connection-stat {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    color: #475569;
+    font-size: 0.75rem;
+}
+
+.stat-pill strong {
+    font-size: 0.95rem;
+    font-weight: 800;
+}
+
+.view-controls {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.btn-map-control {
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: all 0.2s ease;
+}
+
+.btn-map-control:hover {
+    background: var(--bg-card-subtle);
+    color: var(--text-main);
+    border-color: var(--border-focus);
+}
+
+/* Main Split View Container */
+.student-main-content {
+    display: flex;
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+}
+
+/* Bus Sidebar */
+.bus-sidebar {
+    width: 380px;
+    background: #ffffff;
+    border-right: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    z-index: 400;
+    box-shadow: 2px 0 8px rgba(0, 0, 0, 0.04);
+    transition: transform 0.3s ease;
+}
+
+.sidebar-header {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.sidebar-header h2 {
+    font-family: var(--font-heading);
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--primary-dark);
+    margin-bottom: 0.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.filter-wrapper {
+    position: relative;
+}
+
+.filter-input {
+    width: 100%;
+    padding: 0.5rem 0.75rem 0.5rem 2.2rem;
+    font-size: 0.85rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-card-subtle);
+    color: var(--text-main);
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.filter-input:focus {
+    border-color: var(--primary-light);
+    background: #ffffff;
+}
+
+.filter-icon {
+    position: absolute;
+    left: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    pointer-events: none;
+}
+
+/* Bus List Scrollable */
+.bus-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+/* Individual Bus Item Card */
+.bus-item-card {
+    background: var(--bg-card-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 0.85rem 1rem;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+}
+
+.bus-item-card:hover {
+    background: #ffffff;
+    border-color: var(--primary-light);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+.bus-item-card.active-selected {
+    background: #eff6ff;
+    border-color: var(--primary-light);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+
+.bus-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.35rem;
+}
+
+.bus-id-tag {
+    font-family: var(--font-heading);
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.bus-route-name {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+    line-height: 1.3;
+}
+
+.bus-card-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    border-top: 1px dashed var(--border-color);
+    padding-top: 0.4rem;
+}
+
+.bus-card-speed {
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.bus-card-time {
+    font-size: 0.7rem;
+}
+
+/* Map Container */
+.map-viewport-container {
+    flex: 1;
+    height: 100%;
+    position: relative;
+}
+
+#map {
+    width: 100%;
+    height: 100%;
+    background: #e5e7eb;
+    z-index: 100;
+}
+
+/* Mobile Sidebar Toggle Button */
+.mobile-sidebar-toggle {
+    display: none;
+    position: absolute;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    z-index: 1000;
+    background: var(--primary-dark);
+    color: #ffffff;
+    padding: 0.75rem 1.25rem;
+    border-radius: var(--radius-full);
+    font-weight: 700;
+    font-size: 0.9rem;
+    box-shadow: var(--shadow-lg);
+    border: none;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* Custom Leaflet Marker Styles */
+.custom-bus-marker {
+    background: transparent;
+    border: none;
+}
+
+.bus-pin-wrapper {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.25s ease;
+}
+
+.bus-pin-wrapper:hover {
+    transform: scale(1.15);
+}
+
+.bus-pin-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #1e293b;
+    border: 3px solid #ffffff;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    font-family: var(--font-heading);
+    font-weight: 800;
+    font-size: 0.65rem;
+    line-height: 1;
+    z-index: 2;
+    position: relative;
+    transition: background 0.3s ease;
+}
+
+.bus-pin-icon .bus-icon-img {
+    font-size: 0.9rem;
+    margin-bottom: 1px;
+}
+
+/* Status variants for pin */
+.bus-pin-wrapper.live .bus-pin-icon {
+    background: #059669;
+    border-color: #ffffff;
+}
+
+.bus-pin-wrapper.stale .bus-pin-icon {
+    background: #d97706;
+    border-color: #ffffff;
+}
+
+.bus-pin-wrapper.offline .bus-pin-icon {
+    background: #64748b;
+    border-color: #ffffff;
+}
+
+/* Radar pulse for live buses */
+.bus-pin-pulse {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: rgba(16, 185, 129, 0.35);
+    animation: marker-pulse 2s infinite ease-out;
+    z-index: 1;
+}
+
+@keyframes marker-pulse {
+    0% {
+        transform: scale(0.6);
+        opacity: 1;
+    }
+    100% {
+        transform: scale(1.8);
+        opacity: 0;
+    }
+}
+
+/* Leaflet Popup Customization */
+.leaflet-popup-content-wrapper {
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xl);
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+}
+
+.leaflet-popup-content {
+    margin: 0 !important;
+    line-height: 1.4;
+    font-family: var(--font-body);
+}
+
+.bus-popup-card {
+    padding: 1.1rem;
+    min-width: 230px;
+}
+
+.popup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.6rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.popup-title {
+    font-family: var(--font-heading);
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: var(--primary-dark);
+}
+
+.popup-route {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 0.75rem;
+}
+
+.popup-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    background: var(--bg-card-subtle);
+    padding: 0.6rem;
+    border-radius: var(--radius-sm);
+    margin-bottom: 0.6rem;
+}
+
+.popup-metric-item {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.popup-metric-item strong {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--text-main);
+    font-weight: 700;
+}
+
+.popup-updated {
+    font-size: 0.7rem;
+    color: var(--text-light);
+    text-align: right;
+}
+
+/* Responsive Student Portal */
+@media (max-width: 768px) {
+    .fleet-stats-bar {
+        padding: 0.5rem 1rem;
+        gap: 0.5rem;
+    }
+
+    .stat-pill {
+        font-size: 0.75rem;
+        padding: 0.2rem 0.5rem;
+    }
+
+    .bus-sidebar {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: 60%;
+        border-right: none;
+        border-top: 2px solid var(--border-color);
+        transform: translateY(100%);
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    }
+
+    .bus-sidebar.mobile-open {
+        transform: translateY(0);
+    }
+
+    .mobile-sidebar-toggle {
+        display: inline-flex;
+    }
+}
