@@ -14,7 +14,6 @@ import {
 import { JCE_COLORS, JCE_RADII, JCE_SPACING, StatusChip } from '@jce/shared-ui';
 
 const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
-MapLibreGL.setAccessToken(null);
 
 interface FleetMapScreenProps {
   buses: BusTelemetry[];

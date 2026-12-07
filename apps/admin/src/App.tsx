@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
@@ -12,6 +13,7 @@ import {
   verifyAdminAccess,
 } from '@jce/firebase';
 import {
+  AppErrorBoundary,
   BrandedSplashOverlay,
   BrandHeader,
   JCE_COLORS,
@@ -128,6 +130,7 @@ export default function App() {
   );
 
   useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
     const unsub = subscribeToAuthState(async (currentUser) => {
       setUser(currentUser);
@@ -143,7 +146,8 @@ export default function App() {
   }, []);
 
   return (
-    <SafeAreaProvider>
+    <AppErrorBoundary appName="JCE Fleet Admin">
+      <SafeAreaProvider>
       <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
 
@@ -170,7 +174,8 @@ export default function App() {
           />
         ) : null}
       </SafeAreaView>
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+    </AppErrorBoundary>
   );
 }
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
@@ -12,6 +13,7 @@ import {
   subscribeToAuthState,
 } from '@jce/firebase';
 import {
+  AppErrorBoundary,
   BrandedSplashOverlay,
   BrandHeader,
   JCE_COLORS,
@@ -55,6 +57,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
     const unsub = subscribeToAuthState(async (user) => {
       setAuthUser(user);
@@ -91,7 +94,8 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider>
+    <AppErrorBoundary appName="JCE Bus Tracker">
+      <SafeAreaProvider>
       <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
 
@@ -197,7 +201,8 @@ export default function App() {
           <BrandedSplashOverlay onFinish={() => setShowSplash(false)} />
         ) : null}
       </SafeAreaView>
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+    </AppErrorBoundary>
   );
 }
 

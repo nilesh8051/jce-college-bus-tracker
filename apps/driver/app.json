@@ -30,6 +30,7 @@
       ]
     },
     "plugins": [
+      "../../scripts/withStandaloneDebugApk",
       [
         "expo-location",
         {

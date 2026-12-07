@@ -21,6 +21,7 @@
       }
     },
     "plugins": [
+      "../../scripts/withStandaloneDebugApk",
       "@maplibre/maplibre-react-native"
     ]
   }

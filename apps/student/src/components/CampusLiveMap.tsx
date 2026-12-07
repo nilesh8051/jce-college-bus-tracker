@@ -17,8 +17,6 @@ import { JCE_COLORS, JCE_RADII } from '@jce/shared-ui';
 // Zero-cost open-source vector map style (OpenFreeMap / OpenStreetMap data, no API key)
 const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
-MapLibreGL.setAccessToken(null);
-
 interface CampusLiveMapProps {
   buses: BusTelemetry[];
   selectedBusId: string;

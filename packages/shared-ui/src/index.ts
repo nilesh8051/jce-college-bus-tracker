@@ -6,3 +6,4 @@ export * from './components/JceButton';
 export * from './components/StateViews';
 export * from './components/BusSummaryCard';
 export * from './components/BrandedSplashOverlay';
+export * from './components/AppErrorBoundary';

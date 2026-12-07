@@ -22,22 +22,29 @@ export const BrandedSplashOverlay: React.FC<BrandedSplashOverlayProps> = ({
 }) => {
   const screenWidth = Dimensions.get('window').width;
   const busWidth = Math.min(280, Math.max(175, screenWidth * 0.52));
+  const trackWidth = Math.min(340, screenWidth * 0.78);
 
   const busX = useRef(new Animated.Value(-busWidth - 40)).current;
   const progress = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
   const logoScale = useRef(new Animated.Value(0.95)).current;
+  const dismissedRef = useRef(false);
 
   const dismiss = () => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
     Animated.timing(fade, {
       toValue: 0,
-      duration: 350,
+      duration: 300,
       useNativeDriver: true,
     }).start(() => onFinish());
+
+    // Hard fallback in case OS disables animations ("Animator duration scale = 0")
+    setTimeout(onFinish, 350);
   };
 
   useEffect(() => {
-    Animated.parallel([
+    const anim = Animated.parallel([
       Animated.timing(logoScale, {
         toValue: 1,
         duration: 600,
@@ -54,16 +61,27 @@ export const BrandedSplashOverlay: React.FC<BrandedSplashOverlayProps> = ({
         toValue: 1,
         duration: 2400,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
-    ]).start(() => {
-      setTimeout(dismiss, 180);
+    ]);
+
+    anim.start(({ finished }) => {
+      if (finished) {
+        setTimeout(dismiss, 180);
+      }
     });
+
+    // Guaranteed dismissal even if animations are paused/cancelled on device
+    const fallbackTimer = setTimeout(dismiss, 2700);
+    return () => {
+      clearTimeout(fallbackTimer);
+      anim.stop();
+    };
   }, []);
 
-  const barWidth = progress.interpolate({
+  const progressTranslateX = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
+    outputRange: [-trackWidth, 0],
   });
 
   return (
@@ -95,8 +113,16 @@ export const BrandedSplashOverlay: React.FC<BrandedSplashOverlayProps> = ({
             <View style={styles.roadLine} />
           </View>
 
-          <View style={styles.progressTrack}>
-            <Animated.View style={[styles.progressFill, { width: barWidth }]} />
+          <View style={[styles.progressTrack, { width: trackWidth }]}>
+            <Animated.View
+              style={[
+                styles.progressFill,
+                {
+                  width: trackWidth,
+                  transform: [{ translateX: progressTranslateX }],
+                },
+              ]}
+            />
           </View>
           <Text style={styles.loadingText}>LOADING...</Text>
         </View>
@@ -154,8 +180,6 @@ const styles = StyleSheet.create({
     backgroundColor: JCE_COLORS.borderStrong,
   },
   progressTrack: {
-    width: '78%',
-    maxWidth: 340,
     height: 4,
     borderRadius: 99,
     backgroundColor: 'rgba(11, 21, 45, 0.1)',
