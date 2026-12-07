@@ -8,9 +8,10 @@
     "packages/*"
   ],
   "scripts": {
+    "build:packages": "npm --workspace=@jce/common-services run build",
     "typecheck": "npm --workspaces --if-present run typecheck",
-    "test": "npm --workspaces --if-present run test && node --test firebase/tests/rules-security.test.js",
-    "test:packages": "npm --workspace=@jce/common-services run test && npm --workspace=@jce/firebase run test",
+    "test": "npm --workspace=@jce/common-services run build && npm --workspaces --if-present run test && node --test firebase/tests/rules-security.test.js",
+    "test:packages": "npm --workspace=@jce/common-services run build && npm --workspace=@jce/common-services run test && npm --workspace=@jce/firebase run test",
     "test:rules": "node --test firebase/tests/rules-security.test.js",
     "firebase:seed": "node firebase/seed/generate-seed.js"
   },
