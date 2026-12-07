@@ -28,20 +28,185 @@ const firebaseConfig = {
  * Global Configurable Constants for 10-Bus Fleet Tracking
  */
 const APP_CONFIG = {
-    // 10 Buses Fleet List
     BUS_COUNT: 10,
+
+    // 10 Buses Fleet List with Confirmed Route & Driver Assignments
     BUSES: [
-        { id: "BUS_01", name: "Bus 01", route: "Campus ⇄ City Central via Main Highway" },
-        { id: "BUS_02", name: "Bus 02", route: "Campus ⇄ North Suburb via Ring Road" },
-        { id: "BUS_03", name: "Bus 03", route: "Campus ⇄ Railway Station via Market" },
-        { id: "BUS_04", name: "Bus 04", route: "Campus ⇄ South Tech Park & Metro Station" },
-        { id: "BUS_05", name: "Bus 05", route: "Campus ⇄ East Residential Hub" },
-        { id: "BUS_06", name: "Bus 06", route: "Campus ⇄ West Township via Express Way" },
-        { id: "BUS_07", name: "Bus 07", route: "Campus ⇄ Central Bus Stand (CBS)" },
-        { id: "BUS_08", name: "Bus 08", route: "Campus ⇄ Airport Road & bypass" },
-        { id: "BUS_09", name: "Bus 09", route: "Campus ⇄ Green Valley & Hill Road" },
-        { id: "BUS_10", name: "Bus 10", route: "Campus ⇄ Industrial Area & Hostel Route" }
+        { id: "BUS_01", name: "Bus 01", route: "Mahantesh Nagar", driverName: "Balu", vehicleNumber: "KA 22 AA (incomplete)" },
+        { id: "BUS_02", name: "Bus 02", route: "CBT", driverName: "Shridhar", vehicleNumber: "KA 22 C 3082" },
+        { id: "BUS_03", name: "Bus 03", route: "Ganeshpur", driverName: "Rohit", vehicleNumber: "KA 22 C 2811" },
+        { id: "BUS_04", name: "Bus 04", route: "APMC", driverName: "Bharat", vehicleNumber: "KA 17 C 1801" },
+        { id: "BUS_05", name: "Bus 05", route: "Vadagaon", driverName: "Maruti", vehicleNumber: "KA 22 B 9236" },
+        { id: "BUS_06", name: "Bus 06", route: "Kapileshwar", driverName: "Atul", vehicleNumber: "KA 22 AA 8993" },
+        { id: "BUS_07", name: "Bus 07", route: "Angol", driverName: "Nagaraj", vehicleNumber: "KA 22 C 0904" },
+        { id: "BUS_08", name: "Bus 08", route: "R.C. Nagar", driverName: "Manju", vehicleNumber: "KA 22 AA 5188" },
+        { id: "BUS_09", name: "Bus 09", route: "Virat Hotel", driverName: "Rudrayya", vehicleNumber: "KA 22 C 0902" },
+        { id: "BUS_10", name: "Bus 10", route: "Machhe", driverName: "Arjun", vehicleNumber: "KA 22 C 6519" }
     ],
+
+    // Authoritative Route Pickup-Point Sequences (Single Source of Truth)
+    ROUTES: {
+        "BUS_01": {
+            routeName: "Mahantesh Nagar",
+            stops: [
+                { order: 1, name: "Ramdev Hotel", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Shreenagar Garden (Double Road)", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Vantamure Sai Mandir", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "More", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "Nandini Dairy", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "Sidnal Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "Karnataka Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 8, name: "Supriya Hotel", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 9, name: "Killa", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 10, name: "RTO", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 11, name: "Chanamma Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 12, name: "College Road", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 13, name: "Bogarwes Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 14, name: "Station Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 15, name: "1st Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 16, name: "2nd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 17, name: "3rd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 18, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 19, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_02": {
+            routeName: "CBT",
+            stops: [
+                { order: 1, name: "C B T", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Killa Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "R T O Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "Chanamma Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "College Road", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "Bogarwes Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "Fish Market", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 8, name: "Station Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 9, name: "1st Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 10, name: "2nd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 11, name: "3rd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 12, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 13, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_03": {
+            routeName: "Ganeshpur",
+            stops: [
+                { order: 1, name: "Ganeshpur (More)", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Vinayka Nagar", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Ganapathi Temple", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "Hanuman Nagar Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "Chanamma Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "College Road", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "Bogarves", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 8, name: "Station Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 9, name: "1st Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 10, name: "2nd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 11, name: "3rd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 12, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 13, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_04": {
+            routeName: "APMC",
+            stops: [
+                { order: 1, name: "Sadashiv Nagar", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Lakshmi Complex", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Ayodhya Nagar Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "APMC Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "Azam Nagar Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "Chanamma Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "College Road", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 8, name: "Bogarwes", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 9, name: "Fish Market", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 10, name: "Station Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 11, name: "1st Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 12, name: "2nd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 13, name: "3rd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 14, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 15, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_05": {
+            routeName: "Vadagaon",
+            stops: [
+                { order: 1, name: "Goavas (Dak Bungalow)", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Suraj Cold Drinks", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Nath Pai Circle", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "Vadgoan", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "Gomtesh High School", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "Gogte College", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "R P D Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 8, name: "3rd Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 9, name: "Bemco Stop", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 10, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 11, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_06": {
+            routeName: "Kapileshwar",
+            stops: [
+                { order: 1, name: "Kapileshwar Temple", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Shivaji Garden", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Goavas", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "RPD", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "3rd Railway Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_07": {
+            routeName: "Angol",
+            stops: [
+                { order: 1, name: "Marathi School", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Bhagya Nagar Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Harimandir", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "3rd Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "Bemco Stop", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "Majagaon Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "Khadarwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 8, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 9, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_08": {
+            routeName: "R.C. Nagar",
+            stops: [
+                { order: 1, name: "Narayan Hotel", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "SBI", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Madoli Road", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "Park", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "2nd Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "3rd Gate", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 7, name: "Bemco Stop", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 8, name: "Majagaon", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 9, name: "Khadarwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 10, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 11, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_09": {
+            routeName: "Virat Hotel",
+            stops: [
+                { order: 1, name: "Virat Hotel", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Bemco Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Majagaon Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "Khadarwadi Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        },
+        "BUS_10": {
+            routeName: "Machhe",
+            stops: [
+                { order: 1, name: "Sai Garage", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 2, name: "Machhe Hostel", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 3, name: "Majagaon Cross", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 4, name: "Khadarwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 5, name: "Peeranwadi", latitude: null, longitude: null, coordinatesStatus: "unconfigured" },
+                { order: 6, name: "JAIN College Campus", latitude: 15.796169, longitude: 74.473989, coordinatesStatus: "verified" }
+            ]
+        }
+    },
 
     // Default map center (JCE College campus coordinates: Main Transit Hub)
     DEFAULT_MAP_CENTER: [15.796169, 74.473989],

@@ -4,127 +4,984 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JCE College Bus Tracker | Real-Time Transit</title>
+    <title>JCE College Bus Tracker | Connect • Track • Arrive</title>
     <meta name="description"
-        content="Free real-time college bus tracking portal for JCE College students and drivers. Powered by smartphone GPS and Firebase.">
+        content="Official real-time bus tracking system for JCE College, Belagavi. Track all 10 college transit routes live from any smartphone or desktop.">
+
+    <!-- Google Fonts & Stylesheets -->
     <link rel="stylesheet" href="css/style.css">
-    <link rel="icon"
-        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>">
+    <link rel="stylesheet" href="css/splash.css">
+
+    <!-- Official JCE Favicon -->
+    <link rel="icon" type="image/png" href="assets/logo.png">
+
+    <!-- Umami Analytics -->
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d">
+    </script>
 </head>
 
 <body>
 
+    <!-- Minimal Branded JCE Splash Screen -->
+    <div id="jce-splash-screen" class="splash-overlay" role="dialog" aria-modal="true"
+        aria-label="JCE College Bus Tracker Loading">
+        <div class="splash-top-spacer"></div>
+
+        <!-- Upper-Middle: JCE Bus Tracker Brand Logo -->
+        <div class="splash-logo-container">
+            <div class="splash-logo-pulse-ring"></div>
+            <img src="assets/jce-bus-tracker-logo.png" alt="JCE College Bus Tracker Logo" class="splash-logo-img">
+        </div>
+
+        <!-- Lower Portion: Bus Travel Animation & Creative Progress Bar -->
+        <div class="splash-lower-section">
+            <div class="splash-bus-stage">
+                <div class="splash-bus-runner">
+                    <div class="splash-bus-trail"></div>
+                    <img src="assets/college-bus.png" alt="JCE College Bus" class="splash-bus-img">
+                </div>
+                <div class="splash-road-line"></div>
+            </div>
+
+            <!-- Creative JCE Yellow Loading Progress Bar & Label -->
+            <div class="splash-progress-wrapper">
+                <div class="splash-progress-track">
+                    <div class="splash-progress-fill">
+                        <div class="splash-progress-beacon"></div>
+                    </div>
+                </div>
+                <div class="splash-loading-label">
+                    <span>LOADING</span><span class="splash-dots"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Tagline -->
+        <div class="splash-footer-tagline">
+            <span>CONNECT</span>
+            <span class="splash-bullet">•</span>
+            <span>TRACK</span>
+            <span class="splash-bullet">•</span>
+            <span>ARRIVE</span>
+        </div>
+    </div>
+
+    <!-- Top Navigation Header -->
     <!-- Top Navigation Header -->
     <header class="top-navbar">
-        <a href="index.html" class="brand-link">
-            <div class="brand-logo">JCE</div>
-            <div class="brand-text">
-                <h1>JCE COLLEGE BUS TRACKER</h1>
-                <p>Real-Time Campus Transit System</p>
-            </div>
-        </a>
-        <nav class="nav-links">
-            <a href="student.html" class="nav-btn nav-btn-secondary">👨‍🎓 Student Map</a>
-            <a href="driver.html" class="nav-btn nav-btn-primary">🚌 Driver Portal</a>
-        </nav>
+        <div class="navbar-brand-row">
+            <a href="index.html" class="brand-link" aria-label="JCE College Bus Tracker Home">
+                <div class="brand-logo-frame">
+                    <img src="assets/logo.png" alt="JCE College Bus Tracker Logo" class="brand-logo-img">
+                </div>
+                <div class="brand-text">
+                    <h1>JCE COLLEGE BUS TRACKER</h1>
+                    <span class="brand-tagline">Connect <span class="tagline-dot">&bull;</span> Track <span
+                            class="tagline-dot">&bull;</span> Arrive</span>
+                </div>
+            </a>
+
+            <!-- Mobile Hamburger Button -->
+            <button id="btn-index-nav-toggle" class="btn-hamburger" aria-label="Toggle Navigation">
+                <span class="hamburger-bar"></span>
+                <span class="hamburger-bar"></span>
+                <span class="hamburger-bar"></span>
+            </button>
+
+            <!-- Desktop Nav Links -->
+            <nav class="desktop-nav">
+                <ul class="nav-menu">
+                    <li><a href="index.html" class="nav-menu-link active">Home</a></li>
+                    <li><a href="student.html" class="nav-menu-link">Track Bus</a></li>
+                    <li><a href="driver.html" class="nav-menu-link">Driver Portal</a></li>
+                    <li><a href="#campus-routes-section" class="nav-menu-link">Fleet Routes</a></li>
+                </ul>
+                <div class="live-network-indicator" title="Transportation network active">
+                    <span class="pulse-beacon"><span class="pulse-core"></span><span class="pulse-ring"></span></span>
+                    <span>NETWORK ONLINE</span>
+                </div>
+                <a href="student.html" class="nav-btn nav-btn-primary">
+                    <span>Track Buses</span>
+                    <span class="nav-btn-arrow">➔</span>
+                </a>
+            </nav>
+        </div>
+
+        <!-- Mobile Navigation Menu Dropdown -->
+        <div id="index-nav-menu" class="mobile-nav-drawer hidden">
+            <a href="index.html" class="mobile-nav-link active">
+                <span class="drawer-icon-box drawer-icon-blue">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                        <polyline points="9 22 9 12 15 12 15 22" />
+                    </svg>
+                </span>
+                <span>Home</span>
+            </a>
+            <a href="student.html" class="mobile-nav-link">
+                <span class="drawer-icon-box drawer-icon-cyan">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                        <circle cx="12" cy="10" r="3" />
+                    </svg>
+                </span>
+                <span>Track Buses</span>
+            </a>
+            <a href="driver.html" class="mobile-nav-link">
+                <span class="drawer-icon-box drawer-icon-gold">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="3" width="16" height="15" rx="3" />
+                        <path d="M4 11h16" />
+                        <path d="M8 7h.01" />
+                        <path d="M16 7h.01" />
+                        <path d="M6 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
+                        <path d="M15 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
+                    </svg>
+                </span>
+                <span>Driver Portal</span>
+            </a>
+            <a href="#campus-routes-section" class="mobile-nav-link">
+                <span class="drawer-icon-box drawer-icon-purple">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="6" cy="19" r="3" />
+                        <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" />
+                        <circle cx="18" cy="5" r="3" />
+                    </svg>
+                </span>
+                <span>Fleet Routes</span>
+            </a>
+        </div>
     </header>
 
-    <!-- Configuration Reminder Banner (shown if config not set) -->
+    <!-- Configuration Reminder Banner (hidden by default) -->
     <div id="config-banner" class="config-banner hidden">
-        <span>⚠️ <strong>Firebase Setup Required:</strong> Please paste your Firebase Project credentials into
-            <code>js/firebase-config.js</code> to enable live database synchronization.</span>
+        <span>⚠️ <strong>Notice:</strong> Please verify your configuration in
+            <code>js/firebase-config.js</code> to enable live fleet synchronization.</span>
     </div>
 
     <!-- Main Landing Hero Section -->
     <main class="landing-hero">
         <div class="hero-container">
 
-            <div class="hero-badge">
-                <span>📍 Live Transit Network</span>
+            <div class="hero-badge-wrapper">
+                <div class="hero-network-pill">
+                    <span class="pulse-dot"></span>
+                    <span>TRANSPORT NETWORK ONLINE</span>
+                </div>
             </div>
 
-            <h2 class="hero-title">JCE COLLEGE BUS TRACKER</h2>
+            <p class="hero-brand-super">JCE COLLEGE BUS TRACKER &bull; CONNECT &bull; TRACK &bull; ARRIVE</p>
+            <h2 class="hero-main-title">Know Where <span class="hero-highlight">Your Bus</span> Is.</h2>
             <p class="hero-subtitle">
-                Official real-time bus tracking system for JCE College. Track all 10 college transit routes live from
-                any smartphone or computer with zero delays.
+                Track your college bus in real time and stay informed throughout your journey. Experience seamless
+                campus transit visibility across all 10 college routes.
             </p>
 
-            <!-- Two Large Action Cards -->
+            <!-- Hero Primary & Secondary Actions -->
+            <div class="hero-cta-group">
+                <a href="student.html" class="hero-btn-primary">
+                    <span class="btn-icon-wrap">
+                        <svg class="btn-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                            <circle cx="12" cy="10" r="3"></circle>
+                        </svg>
+                    </span>
+                    <span class="btn-label">TRACK BUSES</span>
+                    <span class="btn-arrow-icon">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                            stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </span>
+                </a>
+                <a href="driver.html" class="hero-btn-secondary">
+                    <span class="btn-icon-wrap secondary-icon">
+                        <svg class="btn-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                            <circle cx="12" cy="11" r="3"></circle>
+                        </svg>
+                    </span>
+                    <span class="btn-label">DRIVER LOGIN</span>
+                    <span class="btn-arrow-icon secondary-arrow">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                            stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </span>
+                </a>
+            </div>
+
+            <!-- Two Large Portal Action Cards -->
             <div class="portal-grid">
 
                 <!-- Student View Card -->
                 <a href="student.html" class="portal-card student-card">
-                    <div class="portal-icon-wrapper">
-                        <span>👨‍🎓</span>
+                    <div class="portal-card-top-accent"></div>
+                    <div class="portal-card-header">
+                        <div class="portal-icon-wrapper student-icon-box">
+                            <svg class="portal-svg-icon" viewBox="0 0 24 24" width="28" height="28" fill="none"
+                                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                aria-hidden="true">
+                                <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
+                                <line x1="9" y1="3" x2="9" y2="18"></line>
+                                <line x1="15" y1="6" x2="15" y2="21"></line>
+                            </svg>
+                        </div>
+                        <span class="portal-badge badge-blue">STUDENT TRANSIT &bull; NO LOGIN</span>
                     </div>
-                    <h3>STUDENT VIEW</h3>
-                    <p>Open the interactive live map. View real-time GPS locations, speed, and arrival status for all 10
-                        college buses without logging in.</p>
+                    <h3>STUDENT LIVE MAP</h3>
+                    <p>Open the interactive live map. Follow vehicle movement, check current speeds, review route stops,
+                        and confirm arrival times without logging in.</p>
                     <div class="portal-btn">
-                        <span>Open Live Map</span>
-                        <span>➔</span>
+                        <span>Open Live Tracking Map</span>
+                        <span class="portal-arrow">➔</span>
                     </div>
                 </a>
 
                 <!-- Driver View Card -->
                 <a href="driver.html" class="portal-card driver-card">
-                    <div class="portal-icon-wrapper">
-                        <span>🚌</span>
+                    <div class="portal-card-top-accent"></div>
+                    <div class="portal-card-header">
+                        <div class="portal-icon-wrapper driver-icon-box">
+                            <svg class="portal-svg-icon" viewBox="0 0 24 24" width="28" height="28" fill="none"
+                                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                aria-hidden="true">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <circle cx="12" cy="12" r="3"></circle>
+                                <path d="M12 2v7"></path>
+                                <path d="M12 15v7"></path>
+                                <path d="M2 12h7"></path>
+                                <path d="M15 12h7"></path>
+                            </svg>
+                        </div>
+                        <span class="portal-badge badge-gold">AUTHORIZED CREW ACCESS</span>
                     </div>
-                    <h3>DRIVER VIEW</h3>
-                    <p>Driver login portal. Turn your smartphone into a dedicated transit GPS beacon with high accuracy
-                        and smart trip controls.</p>
+                    <h3>DRIVER CENTER</h3>
+                    <p>Secure driver login and mobile cockpit. Transmit accurate GPS telemetry for your authorized bus
+                        route with one-touch trip controls.</p>
                     <div class="portal-btn">
-                        <span>Driver Login & Cockpit</span>
-                        <span>➔</span>
+                        <span>Driver Sign In &amp; Cockpit</span>
+                        <span class="portal-arrow">➔</span>
                     </div>
                 </a>
 
             </div>
 
-            <!-- Features Highlights Grid -->
-            <div class="features-container">
-                <div class="feature-item">
-                    <div class="feature-icon">⚡</div>
-                    <div>
-                        <h4>Real-Time Precision</h4>
-                        <p>High-accuracy GPS updates every 2–5 seconds directly to the student map.</p>
+            <!-- SECTION: YOUR JOURNEY, AT A GLANCE (5-Pillar Overview) -->
+            <section class="section-container">
+                <div class="section-header">
+                    <p class="section-kicker">Clarity In Every Ride</p>
+                    <h3 class="section-title">Your Journey, At A Glance</h3>
+                </div>
+
+                <div class="glance-grid">
+                    <div class="glance-card glance-card-blue">
+                        <div class="glance-icon-box icon-box-blue">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                                <circle cx="12" cy="10" r="3"></circle>
+                            </svg>
+                        </div>
+                        <h4>LIVE BUS POSITION</h4>
+                        <p>Current vehicle location updated continuously on the campus map.</p>
+                    </div>
+
+                    <div class="glance-card glance-card-cyan">
+                        <div class="glance-icon-box icon-box-cyan">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="6" cy="19" r="3"></circle>
+                                <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path>
+                                <circle cx="18" cy="5" r="3"></circle>
+                            </svg>
+                        </div>
+                        <h4>ROUTE</h4>
+                        <p>Know the exact route and sequence of stops your bus follows.</p>
+                    </div>
+
+                    <div class="glance-card glance-card-green">
+                        <div class="glance-icon-box icon-box-green">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                            </svg>
+                        </div>
+                        <h4>STATUS</h4>
+                        <p>See whether your assigned bus is currently active, delayed, or idle.</p>
+                    </div>
+
+                    <div class="glance-card glance-card-purple">
+                        <div class="glance-icon-box icon-box-purple">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="12" cy="7" r="4"></circle>
+                            </svg>
+                        </div>
+                        <h4>DRIVER</h4>
+                        <p>View the verified, authorized driver operating your vehicle.</p>
+                    </div>
+
+                    <div class="glance-card glance-card-gold">
+                        <div class="glance-icon-box icon-box-gold">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <polyline points="12 6 12 12 16 14"></polyline>
+                            </svg>
+                        </div>
+                        <h4>LAST UPDATE</h4>
+                        <p>Know how fresh the location information is down to the exact second.</p>
                     </div>
                 </div>
-                <div class="feature-item">
-                    <div class="feature-icon">🔒</div>
-                    <div>
-                        <h4>Secure Driver Isolation</h4>
-                        <p>Drivers can broadcast telemetry only to their verified assigned bus route.</p>
+            </section>
+
+            <!-- SECTION: STUDENT-FOCUSED CAPABILITIES (01 to 06) -->
+            <section class="section-container">
+                <div class="section-header">
+                    <p class="section-kicker">Transit Intelligence</p>
+                    <h3 class="section-title">Engineered For Reliable Daily Commutes</h3>
+                </div>
+
+                <div class="features-grid-six">
+                    <div class="feature-card-numbered card-accent-blue">
+                        <div class="feature-card-header">
+                            <span class="feature-badge badge-blue">01</span>
+                            <div class="feature-icon-mini icon-box-blue">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                            </div>
+                        </div>
+                        <h4>LIVE JOURNEY VISIBILITY</h4>
+                        <p>See the current position of your college bus and follow its journey with clear,
+                            easy-to-understand live information.</p>
+                    </div>
+
+                    <div class="feature-card-numbered card-accent-cyan">
+                        <div class="feature-card-header">
+                            <span class="feature-badge badge-cyan">02</span>
+                            <div class="feature-icon-mini icon-box-cyan">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="10"></circle>
+                                    <polyline points="12 6 12 12 14 14"></polyline>
+                                    <path d="M12 2v2"></path>
+                                    <path d="M12 20v2"></path>
+                                    <path d="M20 12h2"></path>
+                                    <path d="M2 12h2"></path>
+                                </svg>
+                            </div>
+                        </div>
+                        <h4>ACCURATE LOCATION UPDATES</h4>
+                        <p>Receive regularly refreshed location information so you can make better decisions about when
+                            to reach your pickup point.</p>
+                    </div>
+
+                    <div class="feature-card-numbered card-accent-emerald">
+                        <div class="feature-card-header">
+                            <span class="feature-badge badge-emerald">03</span>
+                            <div class="feature-icon-mini icon-box-green">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                                </svg>
+                            </div>
+                        </div>
+                        <h4>CONNECTED DRIVER SYSTEM</h4>
+                        <p>Authorized drivers can securely operate only their assigned bus, keeping each vehicle
+                            connected to the correct route.</p>
+                    </div>
+
+                    <div class="feature-card-numbered card-accent-amber">
+                        <div class="feature-card-header">
+                            <span class="feature-badge badge-amber">04</span>
+                            <div class="feature-icon-mini icon-box-gold">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                                </svg>
+                            </div>
+                        </div>
+                        <h4>SMART OFFLINE DETECTION</h4>
+                        <p>When a bus stops sending fresh location information, the system clearly indicates its current
+                            status instead of displaying misleading old information.</p>
+                    </div>
+
+                    <div class="feature-card-numbered card-accent-purple">
+                        <div class="feature-card-header">
+                            <span class="feature-badge badge-purple">05</span>
+                            <div class="feature-icon-mini icon-box-purple">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="4" y="3" width="16" height="15" rx="3" />
+                                    <path d="M4 11h16" />
+                                    <path d="M8 7h.01" />
+                                    <path d="M16 7h.01" />
+                                    <path d="M6 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
+                                    <path d="M15 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
+                                </svg>
+                            </div>
+                        </div>
+                        <h4>10-BUS CAMPUS NETWORK</h4>
+                        <p>A unified view of BUS_01 through BUS_10 makes it easy to understand the college
+                            transportation network across Belagavi.</p>
+                    </div>
+
+                    <div class="feature-card-numbered card-accent-indigo">
+                        <div class="feature-card-header">
+                            <span class="feature-badge badge-indigo">06</span>
+                            <div class="feature-icon-mini icon-box-blue">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+                                    <line x1="8" y1="21" x2="16" y2="21" />
+                                    <line x1="12" y1="17" x2="12" y2="21" />
+                                </svg>
+                            </div>
+                        </div>
+                        <h4>BUILT FOR STUDENTS &amp; DRIVERS</h4>
+                        <p>A simple interface designed for quick access on both smartphones and desktop computers with
+                            zero clutter.</p>
                     </div>
                 </div>
-                <div class="feature-item">
-                    <div class="feature-icon">📶</div>
-                    <div>
-                        <h4>Freshness & Offline Logic</h4>
-                        <p>Automatic stale and offline detection ensures students never see outdated data.</p>
+            </section>
+
+            <!-- SECTION: CAMPUS ROUTES (Visual Progression) -->
+            <section id="campus-routes-section" class="section-container" style="scroll-margin-top: 90px;">
+                <div id="routes" style="position: absolute; margin-top: -90px;" aria-hidden="true"></div>
+                <div class="section-header">
+                    <p class="section-kicker">Official Network</p>
+                    <h3 class="section-title">Campus Routes</h3>
+                </div>
+
+                <div class="routes-preview-grid">
+                    <!-- BUS 01: Mahantesh Nagar (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_01">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 01</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">Mahantesh Nagar</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Ramdev Hotel</span>
+                            <span class="arrow">➔</span>
+                            <span>Shreenagar Garden (Double Road)</span>
+                            <span class="arrow">➔</span>
+                            <span>Vantamure Sai Mandir</span>
+                            <span class="arrow">➔</span>
+                            <span>More</span>
+                            <span class="arrow">➔</span>
+                            <span>Nandini Dairy</span>
+                            <span class="arrow">➔</span>
+                            <span>Sidnal Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Karnataka Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>Supriya Hotel</span>
+                            <span class="arrow">➔</span>
+                            <span>Killa</span>
+                            <span class="arrow">➔</span>
+                            <span>RTO</span>
+                            <span class="arrow">➔</span>
+                            <span>Chanamma Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>College Road</span>
+                            <span class="arrow">➔</span>
+                            <span>Bogarwes Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>Station Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>1st Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>2nd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 02: CBT (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_02">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 02</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">CBT</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>C B T</span>
+                            <span class="arrow">➔</span>
+                            <span>Killa Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>R T O Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>Chanamma Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>College Road</span>
+                            <span class="arrow">➔</span>
+                            <span>Bogarwes Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>Fish Market</span>
+                            <span class="arrow">➔</span>
+                            <span>Station Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>1st Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>2nd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 03: Ganeshpur (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_03">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 03</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">Ganeshpur</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Ganeshpur (More)</span>
+                            <span class="arrow">➔</span>
+                            <span>Vinayka Nagar</span>
+                            <span class="arrow">➔</span>
+                            <span>Ganapathi Temple</span>
+                            <span class="arrow">➔</span>
+                            <span>Hanuman Nagar Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>Chanamma Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>College Road</span>
+                            <span class="arrow">➔</span>
+                            <span>Bogarves</span>
+                            <span class="arrow">➔</span>
+                            <span>Station Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>1st Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>2nd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 04: APMC (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_04">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 04</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">APMC</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Sadashiv Nagar</span>
+                            <span class="arrow">➔</span>
+                            <span>Lakshmi Complex</span>
+                            <span class="arrow">➔</span>
+                            <span>Ayodhya Nagar Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>APMC Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Azam Nagar Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Chanamma Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>College Road</span>
+                            <span class="arrow">➔</span>
+                            <span>Bogarwes</span>
+                            <span class="arrow">➔</span>
+                            <span>Fish Market</span>
+                            <span class="arrow">➔</span>
+                            <span>Station Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>1st Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>2nd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 05: Vadagaon (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_05">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 05</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">Vadagaon</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Goavas (Dak Bungalow)</span>
+                            <span class="arrow">➔</span>
+                            <span>Suraj Cold Drinks</span>
+                            <span class="arrow">➔</span>
+                            <span>Nath Pai Circle</span>
+                            <span class="arrow">➔</span>
+                            <span>Vadgoan</span>
+                            <span class="arrow">➔</span>
+                            <span>Gomtesh High School</span>
+                            <span class="arrow">➔</span>
+                            <span>Gogte College</span>
+                            <span class="arrow">➔</span>
+                            <span>R P D Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Bemco Stop</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 06: Kapileshwar (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_06">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 06</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">Kapileshwar</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Kapileshwar Temple</span>
+                            <span class="arrow">➔</span>
+                            <span>Shivaji Garden</span>
+                            <span class="arrow">➔</span>
+                            <span>Goavas</span>
+                            <span class="arrow">➔</span>
+                            <span>RPD</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Railway Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 07: Angol (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_07">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 07</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">Angol</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Marathi School</span>
+                            <span class="arrow">➔</span>
+                            <span>Bhagya Nagar Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Harimandir</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Bemco Stop</span>
+                            <span class="arrow">➔</span>
+                            <span>Majagaon Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Khadarwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 08: R.C. Nagar (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_08">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 08</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">R.C. Nagar</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Narayan Hotel</span>
+                            <span class="arrow">➔</span>
+                            <span>SBI</span>
+                            <span class="arrow">➔</span>
+                            <span>Madoli Road</span>
+                            <span class="arrow">➔</span>
+                            <span>Park</span>
+                            <span class="arrow">➔</span>
+                            <span>2nd Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>3rd Gate</span>
+                            <span class="arrow">➔</span>
+                            <span>Bemco Stop</span>
+                            <span class="arrow">➔</span>
+                            <span>Majagaon</span>
+                            <span class="arrow">➔</span>
+                            <span>Khadarwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 09: Virat Hotel (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_09">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 09</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">Virat Hotel</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Virat Hotel</span>
+                            <span class="arrow">➔</span>
+                            <span>Bemco Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Majagaon Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Khadarwadi Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
+                    </div>
+
+                    <!-- BUS 10: Machhe (Verified Stop Sequence) -->
+                    <div class="route-preview-card" data-bus-id="BUS_10">
+                        <div class="route-card-top">
+                            <div class="route-card-header-left">
+                                <span class="route-bus-badge">🚌 BUS 10</span>
+                                <span class="route-card-sep">—</span>
+                                <span class="route-assigned-name">Machhe</span>
+                            </div>
+                            <span class="chip-status neutral">Assigned Route</span>
+                        </div>
+                        <div class="route-flow-diagram">
+                            <span>Sai Garage</span>
+                            <span class="arrow">➔</span>
+                            <span>Machhe Hostel</span>
+                            <span class="arrow">➔</span>
+                            <span>Majagaon Cross</span>
+                            <span class="arrow">➔</span>
+                            <span>Khadarwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>Peeranwadi</span>
+                            <span class="arrow">➔</span>
+                            <span>JAIN College Campus</span>
+                        </div>
                     </div>
                 </div>
-                <div class="feature-item">
-                    <div class="feature-icon">💰</div>
-                    <div>
-                        <h4>₹0 Additional Cost</h4>
-                        <p>100% free-tier architecture utilizing smartphone GPS, Firebase, and OpenStreetMap.</p>
+            </section>
+
+            <!-- SECTION: TRUST / RELIABILITY (BUILT AROUND YOUR DAILY JOURNEY) -->
+            <section class="section-container">
+                <div class="section-header">
+                    <p class="section-kicker">Trust &amp; Reliability</p>
+                    <h3 class="section-title">Built Around Your Daily Journey</h3>
+                </div>
+
+                <div class="trust-grid">
+                    <div class="trust-card card-trust-green">
+                        <div class="trust-icon-box icon-box-green">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                                <polyline points="9 11 12 14 22 4" />
+                            </svg>
+                        </div>
+                        <h4>RELIABLE INFORMATION</h4>
+                        <p>Clear status indicators help you understand whether a bus is currently active or parked.</p>
                     </div>
+
+                    <div class="trust-card card-trust-blue">
+                        <div class="trust-icon-box icon-box-blue">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10" />
+                                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+                            </svg>
+                        </div>
+                        <h4>ROUTE AWARENESS</h4>
+                        <p>Follow your assigned route without unnecessary distractions or misleading old coordinates.
+                        </p>
+                    </div>
+
+                    <div class="trust-card card-trust-purple">
+                        <div class="trust-icon-box icon-box-purple">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                                <circle cx="8.5" cy="7" r="4" />
+                                <polyline points="17 11 19 13 23 9" />
+                            </svg>
+                        </div>
+                        <h4>DRIVER ACCOUNTABILITY</h4>
+                        <p>Each driver is securely connected to their authorized vehicle and route.</p>
+                    </div>
+
+                    <div class="trust-card card-trust-gold">
+                        <div class="trust-icon-box icon-box-gold">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polygon
+                                    points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                            </svg>
+                        </div>
+                        <h4>SIMPLE EXPERIENCE</h4>
+                        <p>Open the system, select your bus and follow its journey with zero unnecessary steps.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SECTION: SMART CAMPUS TRANSPORT (REPLACES OLD TECH-COST SECTION) -->
+            <div class="transport-banner">
+                <div class="transport-banner-glow"></div>
+                <div class="transport-banner-content">
+                    <p class="transport-banner-kicker">SMART CAMPUS TRANSPORT</p>
+                    <h3>Designed as a practical, accessible solution for everyday college transportation.</h3>
+                    <p>Simple for students. Practical for drivers. Scalable for campus transportation across Jain
+                        College of
+                        Engineering.</p>
                 </div>
             </div>
 
         </div>
     </main>
 
-    <!-- Site Footer -->
+    <!-- Official Site Footer -->
     <footer class="site-footer">
-        <p><strong>JCE College</strong> &bull; Real-Time Bus Tracking System</p>
-        <p class="credits">Phase 1 &bull; 10 Transit Routes (BUS_01 to BUS_10) &bull; Built with Leaflet &amp; Firebase
-            Realtime Database</p>
+        <div class="footer-container">
+            <div class="footer-main-row">
+                <div class="footer-brand">
+                    <div class="footer-logo-frame">
+                        <img src="assets/logo.png" alt="JCE College Bus Tracker Logo" class="footer-logo-img">
+                    </div>
+                    <div class="footer-brand-text">
+                        <h5>JCE COLLEGE BUS TRACKER</h5>
+                        <p>Connect &bull; Track &bull; Arrive &bull; JCE College, Belagavi</p>
+                    </div>
+                </div>
+
+                <div class="footer-nav-links">
+                    <a href="index.html">Home</a>
+                    <a href="student.html">Track Bus</a>
+                    <a href="driver.html">Driver Center</a>
+                    <a href="#routes">Campus Routes</a>
+                </div>
+            </div>
+
+            <div class="footer-bottom-row">
+                <p>&copy; 2026 Jain College of Engineering &bull; Belagavi.</p>
+                <div class="developer-credit-box">
+                    <p class="credit-main">Built for JCE. <span class="credit-highlight">Engineered by Nilesh.</span>
+                    </p>
+                    <p class="credit-sub">Civil Engineering Student &bull; JCE Belagavi</p>
+                </div>
+            </div>
+        </div>
     </footer>
 
+    <!-- FIXED MOBILE BOTTOM NAVIGATION BAR (HOME, BUSES, MAP, ROUTES) -->
+    <nav class="mobile-bottom-navbar" aria-label="Mobile Bottom Navigation">
+        <a href="index.html" class="bottom-nav-item active" id="nav-item-home" aria-label="Home">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                    <polyline points="9 22 9 12 15 12 15 22" />
+                </svg>
+            </span>
+            <span class="nav-label">HOME</span>
+        </a>
+        <a href="student.html#campus-buses-anchor" class="bottom-nav-item" id="nav-item-buses"
+            aria-label="Campus Buses">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="3" width="16" height="15" rx="3" />
+                    <path d="M4 11h16" />
+                    <path d="M8 7h.01" />
+                    <path d="M16 7h.01" />
+                    <path d="M6 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
+                    <path d="M15 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
+                </svg>
+            </span>
+            <span class="nav-label">BUSES</span>
+        </a>
+        <a href="student.html" class="bottom-nav-item" id="nav-item-map" aria-label="Live Map">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+                    <line x1="9" y1="3" x2="9" y2="18" />
+                    <line x1="15" y1="6" x2="15" y2="21" />
+                </svg>
+            </span>
+            <span class="nav-label">MAP</span>
+        </a>
+        <a href="#campus-routes-section" class="bottom-nav-item" id="nav-item-routes" aria-label="Campus Routes">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="6" cy="19" r="3" />
+                    <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" />
+                    <circle cx="18" cy="5" r="3" />
+                </svg>
+            </span>
+            <span class="nav-label">ROUTES</span>
+        </a>
+    </nav>
+
     <!-- Scripts -->
+    <script src="js/splash.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
@@ -132,10 +989,155 @@
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const banner = document.getElementById('config-banner');
-            if (!window.isFirebaseConfigured() && banner) {
+            if (typeof window.isFirebaseConfigured === 'function' && !window.isFirebaseConfigured() && banner) {
                 banner.classList.remove('hidden');
             }
+
+            const toggle = document.getElementById('btn-index-nav-toggle');
+            const menu = document.getElementById('index-nav-menu');
+            if (toggle && menu) {
+                toggle.addEventListener('click', () => {
+                    menu.classList.toggle('hidden');
+                });
+            }
+
+            // Sync Campus Routes with Firebase Realtime Database live statuses and authoritative config
+            initCampusRoutesLiveSync();
+
+            // Mobile bottom navbar auto-scroll logic
+            initBottomNavScroll();
         });
+
+        function getStickyHeaderOffset() {
+            const navbar = document.querySelector('.top-navbar');
+            return navbar ? navbar.offsetHeight + 18 : 85;
+        }
+
+        function scrollToCampusRoutes(smooth = true) {
+            const section = document.getElementById('campus-routes-section') || document.getElementById('routes');
+            if (!section) return;
+
+            const offset = getStickyHeaderOffset();
+            const elementPosition = section.getBoundingClientRect().top;
+            const offsetPosition = elementPosition + window.pageYOffset - offset;
+
+            window.scrollTo({
+                top: Math.max(0, offsetPosition),
+                behavior: smooth ? 'smooth' : 'auto'
+            });
+
+            // Update active state in bottom navigation
+            const navHome = document.getElementById('nav-item-home');
+            const navRoutes = document.getElementById('nav-item-routes');
+            if (navRoutes) navRoutes.classList.add('active');
+            if (navHome) navHome.classList.remove('active');
+        }
+
+        function scrollToTop(smooth = true) {
+            window.scrollTo({
+                top: 0,
+                behavior: smooth ? 'smooth' : 'auto'
+            });
+
+            const navHome = document.getElementById('nav-item-home');
+            const navRoutes = document.getElementById('nav-item-routes');
+            if (navHome) navHome.classList.add('active');
+            if (navRoutes) navRoutes.classList.remove('active');
+        }
+
+        function initBottomNavScroll() {
+            const navHome = document.getElementById('nav-item-home');
+            const navRoutes = document.getElementById('nav-item-routes');
+
+            if (navHome) {
+                navHome.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    if (window.location.hash) {
+                        history.pushState(null, '', window.location.pathname);
+                    }
+                    scrollToTop(true);
+                });
+            }
+
+            if (navRoutes) {
+                navRoutes.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    history.pushState(null, '', '#campus-routes-section');
+                    scrollToCampusRoutes(true);
+                });
+            }
+
+            // Check URL hash on load or hash change
+            const handleHashScroll = () => {
+                const hash = window.location.hash;
+                if (hash === '#campus-routes-section' || hash === '#routes') {
+                    // Small delay ensures fonts and layout geometry are settled
+                    setTimeout(() => {
+                        scrollToCampusRoutes(true);
+                    }, 100);
+                }
+            };
+
+            handleHashScroll();
+            window.addEventListener('hashchange', handleHashScroll);
+        }
+
+        function initCampusRoutesLiveSync() {
+            // 1. Authoritative config synchronization
+            if (window.APP_CONFIG && Array.isArray(window.APP_CONFIG.BUSES)) {
+                window.APP_CONFIG.BUSES.forEach(cfg => {
+                    const card = document.querySelector(`.route-preview-card[data-bus-id="${cfg.id}"]`);
+                    if (card && cfg.route) {
+                        const nameEl = card.querySelector('.route-assigned-name');
+                        if (nameEl) {
+                            nameEl.textContent = cfg.route;
+                        }
+                    }
+                });
+            }
+
+            // 2. Realtime Database dynamic listener
+            if (typeof window.getDatabase !== 'function') return;
+            const db = window.getDatabase();
+            if (!db) return;
+
+            db.ref('buses').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (!data) return;
+
+                const now = Date.now();
+                const STALE_THRESHOLD_MS = 120000; // 2 minutes
+
+                Object.keys(data).forEach(busId => {
+                    const bus = data[busId];
+                    if (!bus) return;
+
+                    const card = document.querySelector(`.route-preview-card[data-bus-id="${busId}"]`);
+                    if (!card) return;
+
+                    // Update assigned route name if dynamically specified in database and not an outdated placeholder
+                    if (bus.route && String(bus.route).trim() !== "" && !bus.route.includes("⇄")) {
+                        const nameEl = card.querySelector('.route-assigned-name');
+                        if (nameEl) nameEl.textContent = String(bus.route).trim();
+                    }
+
+                    // Check live status: status === 'live' and recent timestamp
+                    const chip = card.querySelector('.chip-status');
+                    if (chip) {
+                        const isLive = bus.status === 'live' && typeof bus.timestamp === 'number' && (now - bus.timestamp < STALE_THRESHOLD_MS);
+                        if (isLive) {
+                            chip.className = 'chip-status live';
+                            chip.textContent = 'Active Route';
+                        } else {
+                            chip.className = 'chip-status neutral';
+                            chip.textContent = 'Assigned Route';
+                        }
+                    }
+                });
+            }, (error) => {
+                console.warn('[HOME] Realtime Database sync notice:', error.message);
+            });
+        }
     </script>
 </body>
 

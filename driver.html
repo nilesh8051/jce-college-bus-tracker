@@ -4,34 +4,90 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Driver Cockpit | JCE College Bus Tracker</title>
+    <title>Driver Center | JCE College Bus Tracker</title>
     <meta name="description"
-        content="Driver GPS transmitter cockpit for JCE College buses. Broadcast accurate real-time smartphone GPS to students.">
+        content="Official driver portal for JCE College Bus Tracker. Secure driver sign in and real-time transit telemetry.">
 
+    <!-- Stylesheets -->
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/driver.css">
 
-    <link rel="icon"
-        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>">
+    <!-- Official JCE Favicon -->
+    <link rel="icon" type="image/png" href="assets/logo.png">
 </head>
 
 <body class="driver-app-layout">
 
     <!-- Top Navigation Header -->
     <header class="driver-navbar">
-        <a href="index.html" class="brand-link">
-            <div class="brand-logo" style="background:linear-gradient(135deg, #d97706 0%, #f59e0b 100%);">🚌</div>
-            <div class="brand-text">
-                <h1>JCE DRIVER COCKPIT</h1>
-                <p>GPS Transmitter Unit</p>
+        <div class="navbar-brand-row">
+            <a href="index.html" class="brand-link" aria-label="JCE College Bus Tracker Home">
+                <div class="brand-logo-frame">
+                    <img src="assets/logo.png" alt="JCE College Bus Tracker Logo" class="brand-logo-img">
+                </div>
+                <div class="brand-text">
+                    <h1>JCE DRIVER CENTER</h1>
+                    <span class="brand-tagline">Campus Transit Unit</span>
+                </div>
+            </a>
+
+            <!-- Mobile Hamburger Button -->
+            <button id="btn-driver-nav-toggle" class="btn-hamburger" aria-label="Open navigation menu"
+                aria-expanded="false" aria-controls="driver-nav-menu">
+                <span class="hamburger-bar"></span>
+                <span class="hamburger-bar"></span>
+                <span class="hamburger-bar"></span>
+            </button>
+
+            <!-- Desktop Nav Links -->
+            <nav class="desktop-nav">
+                <a href="student.html" class="nav-btn nav-btn-secondary"
+                    style="background:#1e293b;color:#f8fafc;border-color:#334155;">👨‍🎓 Student Map</a>
+                <a href="#" id="btn-nav-logout" class="nav-btn nav-btn-secondary hidden"
+                    style="background:#ef4444;color:#fff;border-color:#dc2626;">🚪 Sign Out</a>
+            </nav>
+        </div>
+
+        <!-- Mobile Navigation Menu Dropdown -->
+        <div id="driver-nav-menu" class="mobile-nav-drawer hidden" role="navigation" aria-label="Mobile Navigation">
+            <!-- Authenticated Driver Info Card (Hidden when logged out) -->
+            <div id="mobile-auth-status-card" class="mobile-nav-user-badge hidden">
+                <div class="mobile-user-header">
+                    <span class="mobile-brand-kicker">JCE DRIVER CENTER</span>
+                    <strong id="mobile-driver-email" class="mobile-user-email">driver@jce.ac.in</strong>
+                </div>
+                <div class="mobile-assigned-bus-row">
+                    <span class="mobile-bus-label">Assigned Bus:</span>
+                    <span id="mobile-assigned-bus-badge" class="mobile-bus-pill">🚌 BUS 01</span>
+                </div>
             </div>
-        </a>
-        <nav class="nav-links">
-            <a href="student.html" class="nav-btn nav-btn-secondary"
-                style="background:#334155;color:#f8fafc;border-color:#475569;">👨‍🎓 Student Map</a>
-            <a href="#" id="btn-nav-logout" class="nav-btn nav-btn-secondary hidden"
-                style="background:#ef4444;color:#fff;border-color:#dc2626;">🚪 Logout</a>
-        </nav>
+
+            <!-- Navigation Links -->
+            <div class="mobile-nav-links-group">
+                <a href="index.html" class="mobile-nav-link">
+                    <span class="nav-icon">🏠</span>
+                    <span>Home</span>
+                </a>
+                <a href="student.html" class="mobile-nav-link">
+                    <span class="nav-icon">👨‍🎓</span>
+                    <span>Student Map</span>
+                </a>
+                <a href="driver.html" class="mobile-nav-link active">
+                    <span class="nav-icon">🚌</span>
+                    <span>Driver Center</span>
+                </a>
+            </div>
+
+            <!-- Mobile Sign Out Section (Hidden when logged out) -->
+            <div id="mobile-logout-section" class="mobile-nav-logout-wrapper hidden">
+                <div class="mobile-nav-divider"></div>
+                <button type="button" id="btn-mobile-nav-logout" class="mobile-nav-link mobile-nav-btn-logout"
+                    aria-label="Sign Out of Driver Account">
+                    <span class="nav-icon">🚪</span>
+                    <span>Sign Out</span>
+                </button>
+            </div>
+        </div>
     </header>
 
     <!-- Configuration Reminder Banner -->
@@ -40,47 +96,127 @@
             <code>js/firebase-config.js</code> to enable driver authentication and live database sync.</span>
     </div>
 
-    <!-- VIEW 1: DRIVER AUTHENTICATION (Shown when logged out) -->
+    <!-- VIEW 1: DRIVER AUTHENTICATION (MOBILE-FIRST PREMIUM LOGIN) -->
     <div id="auth-view" class="auth-wrapper">
+        <!-- Abstract CSS Ambient Glows (No images) -->
+        <div class="auth-ambient-glow auth-glow-1"></div>
+        <div class="auth-ambient-glow auth-glow-2"></div>
+        <div class="auth-grid-pattern"></div>
+
         <div class="auth-card">
 
-            <div class="auth-header">
-                <div class="auth-icon-circle">🚌</div>
-                <h2>Driver Sign In</h2>
-                <p>Enter your assigned driver email and password</p>
+            <!-- 1. Top Brand Header -->
+            <div class="auth-brand-badge-header">
+                <div class="auth-logo-badge">
+                    <img src="assets/logo.png" alt="JCE College Bus Tracker Logo">
+                </div>
+                <h1 class="auth-brand-title">JCE COLLEGE</h1>
+                <span class="auth-brand-subtitle">BUS TRACKER</span>
+                <span class="auth-brand-tagline">CONNECT &bull; TRACK &bull; ARRIVE</span>
+
+                <div class="auth-status-pill">
+                    <span class="pulse-dot"></span>
+                    <span>DRIVER PORTAL</span>
+                </div>
             </div>
 
-            <div id="auth-error-box" class="auth-error-box hidden">
-                <!-- Error text injected dynamically -->
+            <div class="auth-gold-divider"></div>
+
+            <!-- 2. Welcome Area -->
+            <div class="auth-welcome-block">
+                <h2 class="auth-welcome-title">DRIVER SIGN IN</h2>
+                <p class="auth-welcome-subtitle">Access your driver dashboard</p>
+                <p class="auth-welcome-note">Sign in securely to continue.</p>
             </div>
 
-            <form id="driver-login-form" class="auth-form">
+            <!-- Dynamic Error Message Alert Box -->
+            <div id="auth-error-box" class="auth-error-box hidden"></div>
+
+            <!-- 3. Form Fields -->
+            <form id="driver-login-form" class="auth-form" novalidate>
+                <!-- Driver Email -->
                 <div class="form-group">
-                    <label for="login-email">Driver Email</label>
-                    <input type="email" id="login-email" class="form-control" placeholder="driver01@jce.ac.in" required
-                        autocomplete="email">
+                    <label for="login-email" class="form-label">DRIVER EMAIL</label>
+                    <div class="input-icon-wrapper">
+                        <span class="input-leading-icon">✉️</span>
+                        <input type="email" id="login-email" class="form-control" placeholder="Enter your email address"
+                            required autocomplete="email" inputmode="email">
+                    </div>
                 </div>
 
+                <!-- Password with Eye Visibility Toggle -->
                 <div class="form-group">
-                    <label for="login-password">Password</label>
-                    <input type="password" id="login-password" class="form-control" placeholder="••••••••" required
-                        autocomplete="current-password">
+                    <label for="login-password" class="form-label">PASSWORD</label>
+                    <div class="input-icon-wrapper">
+                        <span class="input-leading-icon">🔒</span>
+                        <input type="password" id="login-password" class="form-control password-input"
+                            placeholder="Enter your password" required autocomplete="current-password">
+                        <button type="button" id="btn-toggle-password-visibility" class="password-toggle-btn"
+                            aria-label="Toggle password visibility">
+                            <span id="password-eye-icon">👁️</span>
+                        </button>
+                    </div>
                 </div>
 
+                <!-- Forgot Password Link -->
+                <div class="forgot-password-row">
+                    <a href="#" id="btn-forgot-password" class="forgot-password-link">Forgot password?</a>
+                </div>
+
+                <!-- Large Submit Button -->
                 <button type="submit" id="btn-login-submit" class="btn-auth-submit">
-                    <span>🚀 Driver Login</span>
+                    <span>SIGN IN</span>
+                    <span class="btn-arrow">➔</span>
                 </button>
             </form>
 
-            <!-- Quick Account Reference for 10 Drivers -->
-            <div class="demo-accounts-helper">
-                <h4>📋 Driver Fleet Assignment Guide</h4>
-                <p style="margin-bottom:0.4rem;">Each driver account is pre-mapped to their assigned bus route:</p>
-                <p><code>driver01@jce.ac.in</code> ➔ <strong>BUS_01</strong></p>
-                <p><code>driver02@jce.ac.in</code> ➔ <strong>BUS_02</strong></p>
-                <p>...up to <code>driver10@jce.ac.in</code> ➔ <strong>BUS_10</strong></p>
+            <!-- 4. Security Message -->
+            <div class="auth-security-notice">
+                <span class="security-lock-icon">🔒</span>
+                <div class="security-text">
+                    <strong>SECURE DRIVER ACCESS</strong>
+                    <p>Authorized personnel only.</p>
+                </div>
             </div>
 
+            <!-- 5. Subtle Developer Credit -->
+            <div class="auth-footer-credit">
+                <p class="credit-brand">JCE College Bus Tracker</p>
+                <p class="credit-tagline">Connect &bull; Track &bull; Arrive</p>
+                <div class="credit-dev">
+                    <p class="credit-main">Built for JCE. <span class="credit-highlight">Engineered by Nilesh.</span>
+                    </p>
+                    <p class="credit-sub">Civil Engineering Student &bull; JCE Belagavi</p>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Forgot Password Modal -->
+        <div id="forgot-password-modal" class="auth-modal-backdrop hidden">
+            <div class="auth-modal-card">
+                <div class="modal-header">
+                    <h3>Reset Password</h3>
+                    <button type="button" id="btn-close-modal" class="btn-modal-close"
+                        aria-label="Close modal">✕</button>
+                </div>
+                <p class="modal-desc">Enter your driver email address and we'll send instructions to reset your
+                    password.</p>
+                <div id="modal-feedback-box" class="modal-feedback-box hidden"></div>
+                <form id="forgot-password-form">
+                    <div class="form-group">
+                        <label for="reset-email" class="form-label">DRIVER EMAIL</label>
+                        <div class="input-icon-wrapper">
+                            <span class="input-leading-icon">✉️</span>
+                            <input type="email" id="reset-email" class="form-control"
+                                placeholder="Enter your email address" required>
+                        </div>
+                    </div>
+                    <button type="submit" id="btn-send-reset" class="btn-auth-submit" style="margin-top:1rem;">
+                        <span>Send Reset Link ➔</span>
+                    </button>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -91,12 +227,11 @@
         <section class="cockpit-banner">
             <div>
                 <div id="cockpit-bus-badge" class="bus-badge-giant">🚌 BUS 01</div>
-                <div id="cockpit-bus-route" style="font-size:0.82rem;color:#cbd5e1;margin-top:0.25rem;">Route: Campus ⇄
-                    City Central</div>
+                <div id="cockpit-bus-route" class="cockpit-bus-route-text">Route: Loading...</div>
             </div>
             <div class="driver-account-meta">
-                <span>Driver:</span>
-                <strong id="cockpit-driver-email">driver01@jce.ac.in</strong>
+                <span>Driver: </span>
+                <strong id="cockpit-driver-email">driver@jce.ac.in</strong>
             </div>
         </section>
 
@@ -107,8 +242,8 @@
             <div id="indicator-network-card" class="indicator-card state-online">
                 <div class="indicator-icon-pill">📶</div>
                 <div class="indicator-text">
-                    <span class="indicator-label">Internet Status</span>
-                    <span id="indicator-network-value" class="indicator-value">🟢 Connected</span>
+                    <span class="indicator-label">Network Status</span>
+                    <span id="indicator-network-value" class="indicator-value">🟢 Connection Active</span>
                 </div>
             </div>
 
@@ -116,7 +251,7 @@
             <div id="indicator-gps-card" class="indicator-card state-waiting">
                 <div class="indicator-icon-pill">📍</div>
                 <div class="indicator-text">
-                    <span class="indicator-label">GPS Status</span>
+                    <span class="indicator-label">Location Status</span>
                     <span id="indicator-gps-value" class="indicator-value">🟡 Ready to Start</span>
                 </div>
             </div>
@@ -136,7 +271,7 @@
                 </div>
                 <div class="hud-last-update">
                     <span id="wakelock-status-badge"
-                        style="background:#334155;padding:2px 8px;border-radius:4px;font-size:0.75rem;">Display
+                        style="background:#1e293b;padding:3px 10px;border-radius:4px;font-size:0.75rem;border:1px solid #334155;">Display
                         Normal</span>
                 </div>
             </div>
@@ -175,19 +310,31 @@
 
                 <!-- Transmission Status and Count -->
                 <div class="hud-cell">
-                    <span class="hud-cell-label">Firebase Transmission</span>
-                    <div id="hud-last-update-time" class="hud-cell-value" style="font-size:0.92rem;color:#94a3b8;">Trip
+                    <span class="hud-cell-label">Location Feed Status</span>
+                    <div id="hud-last-update-time" class="hud-cell-value" style="font-size:0.95rem;color:#94a3b8;">Trip
                         Not Started</div>
                     <span id="hud-transmit-count" style="font-size:0.75rem;color:#64748b;margin-top:2px;">0 successful
-                        uploads</span>
+                        updates</span>
                 </div>
 
             </div>
         </section>
 
-        <!-- Phase 1 Diagnostics Area -->
+        <!-- Big Touch Controls for Vehicle Mount -->
+        <section class="cockpit-controls">
+            <button id="btn-start-trip" class="btn-big-action btn-start-trip">
+                <span>🚀 START TRIP</span>
+            </button>
+
+            <button id="btn-stop-trip" class="btn-big-action btn-stop-trip hidden">
+                <span>🛑 STOP TRIP</span>
+            </button>
+        </section>
+
+        <!-- Diagnostics Area -->
         <section class="diagnostic-card">
-            <div class="diagnostic-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+            <div class="diagnostic-header"
+                style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
                 <span>🛠️ Driver Telemetry Diagnostics</span>
                 <button type="button" id="btn-toggle-test-accuracy" class="btn-test-mode-toggle">
                     🧪 INDOOR TEST MODE
@@ -207,7 +354,7 @@
                     <strong id="diag-accuracy-limit">±80m</strong>
                 </div>
                 <div class="diag-item">
-                    <span>Firebase RTDB:</span>
+                    <span>Network Feed:</span>
                     <strong id="diag-db-status">🟢 CONNECTED</strong>
                 </div>
                 <div class="diag-item">
@@ -215,7 +362,7 @@
                     <strong id="diag-assigned-bus">BUS_01</strong>
                 </div>
                 <div class="diag-item">
-                    <span>DB Mapping:</span>
+                    <span>Fleet Mapping:</span>
                     <strong id="diag-mapping-status">Checking...</strong>
                 </div>
                 <div class="diag-item">
@@ -223,11 +370,11 @@
                     <strong id="diag-last-gps-fix">Never</strong>
                 </div>
                 <div class="diag-item">
-                    <span>Last Upload:</span>
-                    <strong id="diag-last-write">Never (0 uploads)</strong>
+                    <span>Last Update Sent:</span>
+                    <strong id="diag-last-write">Never (0 updates)</strong>
                 </div>
                 <div class="diag-item">
-                    <span>Uploads Sent:</span>
+                    <span>Updates Broadcast:</span>
                     <strong id="diag-transmit-count">0 writes</strong>
                 </div>
                 <div class="diag-item">
@@ -242,24 +389,20 @@
             </div>
         </section>
 
-        <!-- Big Touch Controls for Vehicle Mount -->
-        <section class="cockpit-controls">
-            <button id="btn-start-trip" class="btn-big-action btn-start-trip">
-                <span>🚀 START TRIP</span>
-            </button>
-
-            <button id="btn-stop-trip" class="btn-big-action btn-stop-trip hidden">
-                <span>🛑 STOP TRIP</span>
-            </button>
-        </section>
-
         <!-- Operating Advisory Card -->
         <section class="advisory-card">
-            <p><strong>📱 Driver Guidelines &amp; Browser Note:</strong></p>
+            <p><strong>📱 Driver Guidelines &amp; Operating Note:</strong></p>
             <p>&bull; Keep this browser tab in the foreground with your smartphone mounted on the dashboard.</p>
             <p>&bull; Screen WakeLock is active to prevent display timeout while the trip is running.</p>
             <p>&bull; Always plug your smartphone into a vehicle USB charger during active routes.</p>
         </section>
+
+        <!-- Page Footer for Driver Cockpit -->
+
+        <footer class="cockpit-footer">
+            <p class="credit-main">Built for JCE. <span class="credit-highlight">Engineered by Nilesh.</span></p>
+            <p class="credit-sub">Civil Engineering Student &bull; JCE Belagavi</p>
+        </footer>
 
     </main>
 
@@ -269,9 +412,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20260905_3"></script>
-    <script src="js/auth.js?v=20260905_3"></script>
-    <script src="js/driver.js?v=20260905_3"></script>
+    <script src="js/firebase-config.js?v=20260905_6"></script>
+    <script src="js/auth.js?v=20260905_6"></script>
+    <script src="js/driver.js?v=20260905_6"></script>
 </body>
 
 </html>

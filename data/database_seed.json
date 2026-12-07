@@ -3,7 +3,7 @@
     "BUS_01": {
       "busId": "BUS_01",
       "name": "Bus 01",
-      "route": "Campus ⇄ City Central via Main Highway",
+      "route": "Mahantesh Nagar",
       "latitude": 15.796169,
       "longitude": 74.473989,
       "accuracy": 10,
@@ -15,7 +15,7 @@
     "BUS_02": {
       "busId": "BUS_02",
       "name": "Bus 02",
-      "route": "Campus ⇄ North Suburb via Ring Road",
+      "route": "CBT",
       "latitude": 15.799000,
       "longitude": 74.476000,
       "accuracy": 10,
@@ -27,7 +27,7 @@
     "BUS_03": {
       "busId": "BUS_03",
       "name": "Bus 03",
-      "route": "Campus ⇄ Railway Station via Market",
+      "route": "Ganeshpur",
       "latitude": 15.793000,
       "longitude": 74.470000,
       "accuracy": 10,
@@ -39,7 +39,7 @@
     "BUS_04": {
       "busId": "BUS_04",
       "name": "Bus 04",
-      "route": "Campus ⇄ South Tech Park & Metro Station",
+      "route": "APMC",
       "latitude": 15.795000,
       "longitude": 74.480000,
       "accuracy": 10,
@@ -51,7 +51,7 @@
     "BUS_05": {
       "busId": "BUS_05",
       "name": "Bus 05",
-      "route": "Campus ⇄ East Residential Hub",
+      "route": "Vadagaon",
       "latitude": 15.802000,
       "longitude": 74.469000,
       "accuracy": 10,
@@ -63,7 +63,7 @@
     "BUS_06": {
       "busId": "BUS_06",
       "name": "Bus 06",
-      "route": "Campus ⇄ West Township via Express Way",
+      "route": "Kapileshwar",
       "latitude": 15.789000,
       "longitude": 74.477000,
       "accuracy": 10,
@@ -75,7 +75,7 @@
     "BUS_07": {
       "busId": "BUS_07",
       "name": "Bus 07",
-      "route": "Campus ⇄ Central Bus Stand (CBS)",
+      "route": "Angol",
       "latitude": 15.804000,
       "longitude": 74.483000,
       "accuracy": 10,
@@ -87,7 +87,7 @@
     "BUS_08": {
       "busId": "BUS_08",
       "name": "Bus 08",
-      "route": "Campus ⇄ Airport Road & bypass",
+      "route": "R.C. Nagar",
       "latitude": 15.786000,
       "longitude": 74.466000,
       "accuracy": 10,
@@ -99,7 +99,7 @@
     "BUS_09": {
       "busId": "BUS_09",
       "name": "Bus 09",
-      "route": "Campus ⇄ Green Valley & Hill Road",
+      "route": "Virat Hotel",
       "latitude": 15.809000,
       "longitude": 74.473000,
       "accuracy": 10,
@@ -111,7 +111,7 @@
     "BUS_10": {
       "busId": "BUS_10",
       "name": "Bus 10",
-      "route": "Campus ⇄ Industrial Area & Hostel Route",
+      "route": "Machhe",
       "latitude": 15.782000,
       "longitude": 74.486000,
       "accuracy": 10,

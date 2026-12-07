@@ -11,6 +11,7 @@ class AuthService {
         this.currentUser = null;
         this.assignedBusId = null;
         this.assignedBusName = null;
+        this.assignedRoute = null;
         this.isRegisteredInDb = null;
         this.registrationStatus = "NOT_AUTHENTICATED";
         this.registrationError = null;
@@ -35,6 +36,7 @@ class AuthService {
                 const uid = String(user.uid).trim();
                 this.isChecking = true;
                 this.registrationStatus = "CHECKING";
+                this.assignedRoute = null;
                 this.isRegisteredInDb = null;
                 this.registrationError = null;
                 this.errorType = null;
@@ -46,6 +48,7 @@ class AuthService {
                     email: user.email,
                     busId: null,
                     busName: null,
+                    route: null,
                     isRegisteredInDb: null,
                     registrationStatus: "CHECKING",
                     registrationError: null,
@@ -78,6 +81,7 @@ class AuthService {
                     this.isChecking = false;
                     this.assignedBusId = busInfo.busId;
                     this.assignedBusName = busInfo.name;
+                    this.assignedRoute = busInfo.route || null;
                     this.isRegisteredInDb = busInfo.isRegisteredInDb;
                     this.registrationStatus = busInfo.registrationStatus;
                     this.registrationError = busInfo.registrationError;
@@ -86,6 +90,7 @@ class AuthService {
                     console.group("🔥 [AUTH] DRIVER LOOKUP RESULT");
                     console.log("REGISTRATION STATE:", this.registrationStatus);
                     console.log("ASSIGNED BUS:", this.assignedBusId);
+                    console.log("ASSIGNED ROUTE:", this.assignedRoute);
                     console.log("IS REGISTERED IN DB:", this.isRegisteredInDb);
                     console.groupEnd();
 
@@ -95,6 +100,7 @@ class AuthService {
                         email: user.email,
                         busId: this.assignedBusId,
                         busName: this.assignedBusName,
+                        route: this.assignedRoute,
                         isRegisteredInDb: this.isRegisteredInDb,
                         registrationStatus: this.registrationStatus,
                         registrationError: this.registrationError,
@@ -105,6 +111,7 @@ class AuthService {
                     console.error("[AUTH] Error during driver lookup:", error);
                     this.assignedBusId = null;
                     this.assignedBusName = null;
+                    this.assignedRoute = null;
                     this.isRegisteredInDb = false;
                     this.registrationStatus = "READ_ERROR";
                     this.registrationError = error.message;
@@ -116,6 +123,7 @@ class AuthService {
                         email: user.email,
                         busId: null,
                         busName: null,
+                        route: null,
                         isRegisteredInDb: false,
                         registrationStatus: "READ_ERROR",
                         registrationError: error.message,
@@ -128,6 +136,7 @@ class AuthService {
                 this.currentUser = null;
                 this.assignedBusId = null;
                 this.assignedBusName = null;
+                this.assignedRoute = null;
                 this.isRegisteredInDb = false;
                 this.registrationStatus = "NOT_AUTHENTICATED";
                 this.registrationError = null;
@@ -139,6 +148,7 @@ class AuthService {
                     email: null,
                     busId: null,
                     busName: null,
+                    route: null,
                     isRegisteredInDb: false,
                     registrationStatus: "NOT_AUTHENTICATED",
                     registrationError: null,
@@ -159,6 +169,7 @@ class AuthService {
             email: this.currentUser ? this.currentUser.email : null,
             busId: this.assignedBusId,
             busName: this.assignedBusName,
+            route: this.assignedRoute,
             isRegisteredInDb: this.isRegisteredInDb,
             registrationStatus: this.registrationStatus,
             registrationError: this.registrationError,
@@ -201,10 +212,23 @@ class AuthService {
         this.currentUser = null;
         this.assignedBusId = null;
         this.assignedBusName = null;
+        this.assignedRoute = null;
         this.isRegisteredInDb = false;
         this.registrationStatus = "NOT_AUTHENTICATED";
         this.registrationError = null;
         this.errorType = null;
+    }
+
+    /**
+     * Send password reset email
+     */
+    async resetPassword(email) {
+        const auth = window.getAuth ? window.getAuth() : (typeof firebase !== 'undefined' ? firebase.auth() : null);
+        if (!auth) {
+            throw new Error("Authentication service is unavailable.");
+        }
+        const cleanEmail = email.trim().toLowerCase();
+        await auth.sendPasswordResetEmail(cleanEmail);
     }
 
     /**
@@ -246,6 +270,7 @@ class AuthService {
                     return {
                         busId: null,
                         name: driverData.name || null,
+                        route: null,
                         isRegisteredInDb: false,
                         registrationStatus: "INACTIVE_DRIVER",
                         registrationError: `Driver account for UID ${cleanUid} is marked as inactive in database.`,
@@ -259,10 +284,16 @@ class AuthService {
                         ? window.APP_CONFIG.BUSES.find(b => b.id === assignedBusId) 
                         : null;
                     const displayName = busObj ? busObj.name : (driverData.name || assignedBusId);
+                    
+                    // Authoritative route from Firebase /drivers/{uid} record
+                    const assignedRoute = (driverData.route && String(driverData.route).trim() !== "")
+                        ? String(driverData.route).trim()
+                        : (busObj && busObj.route ? busObj.route : null);
 
                     return {
                         busId: assignedBusId,
                         name: displayName,
+                        route: assignedRoute,
                         isRegisteredInDb: true,
                         registrationStatus: "REGISTERED",
                         registrationError: null,
@@ -272,6 +303,7 @@ class AuthService {
                     return {
                         busId: null,
                         name: null,
+                        route: null,
                         isRegisteredInDb: false,
                         registrationStatus: "INVALID_MAPPING",
                         registrationError: `Driver record found under /drivers/${cleanUid} but 'busId' is missing or empty.`,
@@ -282,6 +314,7 @@ class AuthService {
                 return {
                     busId: null,
                     name: null,
+                    route: null,
                     isRegisteredInDb: false,
                     registrationStatus: "NOT_REGISTERED",
                     registrationError: `Driver registration record not found under /drivers/${cleanUid} in Firebase Realtime Database.`,
@@ -293,6 +326,7 @@ class AuthService {
             return {
                 busId: null,
                 name: null,
+                route: null,
                 isRegisteredInDb: false,
                 registrationStatus: "READ_ERROR",
                 registrationError: err.message || "Failed to read driver record from Firebase.",
@@ -353,8 +387,10 @@ window.debugDriverMapping = async function () {
         if (snapshot.exists()) {
             const data = snapshot.val();
             const busId = data ? data.busId : null;
+            const route = data ? data.route : null;
             console.log("REGISTRATION STATE: REGISTERED");
             console.log("ASSIGNED BUS:", busId);
+            console.log("ASSIGNED ROUTE:", route);
             console.log("✅ [AUTH] DRIVER FOUND & VERIFIED IN DB");
         } else {
             console.warn("REGISTRATION STATE: NOT_REGISTERED");

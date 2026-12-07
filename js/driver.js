@@ -14,6 +14,7 @@ class DriverCockpitApp {
 
         this.assignedBusId = null;
         this.assignedBusName = null;
+        this.assignedRoute = null;
         this.driverEmail = null;
         this.driverUid = null;
         this.isRegisteredInDb = null;
@@ -56,6 +57,8 @@ class DriverCockpitApp {
             const authCard = document.getElementById('auth-view');
             const cockpitCard = document.getElementById('cockpit-view');
             const navLogoutBtn = document.getElementById('btn-nav-logout');
+            const mobileAuthCard = document.getElementById('mobile-auth-status-card');
+            const mobileLogoutSection = document.getElementById('mobile-logout-section');
 
             if (state.user) {
                 // Driver is authenticated
@@ -63,6 +66,7 @@ class DriverCockpitApp {
                 this.driverUid = state.uid || state.user.uid;
                 this.assignedBusId = state.busId;
                 this.assignedBusName = state.busName;
+                this.assignedRoute = state.route || null;
                 this.isRegisteredInDb = state.isRegisteredInDb;
                 this.registrationStatus = state.registrationStatus;
                 this.errorType = state.errorType;
@@ -71,6 +75,8 @@ class DriverCockpitApp {
                 if (authCard) authCard.classList.add('hidden');
                 if (cockpitCard) cockpitCard.classList.remove('hidden');
                 if (navLogoutBtn) navLogoutBtn.classList.remove('hidden');
+                if (mobileAuthCard) mobileAuthCard.classList.remove('hidden');
+                if (mobileLogoutSection) mobileLogoutSection.classList.remove('hidden');
 
                 this.updateDriverHeader();
                 this.updateDiagnosticHUD();
@@ -107,6 +113,7 @@ class DriverCockpitApp {
                 this.driverUid = null;
                 this.assignedBusId = null;
                 this.assignedBusName = null;
+                this.assignedRoute = null;
                 this.isRegisteredInDb = false;
                 this.registrationStatus = "NOT_AUTHENTICATED";
                 this.registrationError = null;
@@ -120,6 +127,8 @@ class DriverCockpitApp {
                 if (authCard) authCard.classList.remove('hidden');
                 if (cockpitCard) cockpitCard.classList.add('hidden');
                 if (navLogoutBtn) navLogoutBtn.classList.add('hidden');
+                if (mobileAuthCard) mobileAuthCard.classList.add('hidden');
+                if (mobileLogoutSection) mobileLogoutSection.classList.add('hidden');
             }
         });
     }
@@ -131,30 +140,45 @@ class DriverCockpitApp {
         const busBadge = document.getElementById('cockpit-bus-badge');
         const driverEmailEl = document.getElementById('cockpit-driver-email');
         const busRouteEl = document.getElementById('cockpit-bus-route');
+        const mobileEmailEl = document.getElementById('mobile-driver-email');
+        const mobileBusBadge = document.getElementById('mobile-assigned-bus-badge');
 
         if (this.registrationStatus === "REGISTERED" && this.isRegisteredInDb && this.assignedBusId) {
             if (busBadge) busBadge.textContent = `🚌 ${this.assignedBusName || this.assignedBusId} (${this.assignedBusId})`;
-            const busInfo = window.APP_CONFIG && window.APP_CONFIG.BUSES
-                ? window.APP_CONFIG.BUSES.find(b => b.id === this.assignedBusId)
-                : null;
-            if (busRouteEl && busInfo) {
-                busRouteEl.textContent = `Route: ${busInfo.route}`;
+            
+            // Prioritize dynamic route from driver's Firebase RTDB record (/drivers/{uid})
+            let displayRoute = this.assignedRoute;
+            if (!displayRoute && window.APP_CONFIG && window.APP_CONFIG.BUSES) {
+                const busInfo = window.APP_CONFIG.BUSES.find(b => b.id === this.assignedBusId);
+                if (busInfo && busInfo.route) {
+                    displayRoute = busInfo.route;
+                }
             }
+
+            if (busRouteEl) {
+                busRouteEl.textContent = displayRoute ? `Route: ${displayRoute}` : `Route: Assigned Route`;
+            }
+            if (mobileBusBadge) mobileBusBadge.textContent = `🚌 ${this.assignedBusName || this.assignedBusId}`;
         } else if (this.registrationStatus === "CHECKING" || this.isRegisteredInDb === null) {
             if (busBadge) busBadge.textContent = `🚌 Checking Registration...`;
-            if (busRouteEl) busRouteEl.textContent = `Verifying driver mapping in Firebase RTDB...`;
+            if (busRouteEl) busRouteEl.textContent = `Route: Loading...`;
+            if (mobileBusBadge) mobileBusBadge.textContent = `🚌 Verifying...`;
         } else if (this.registrationStatus === "INACTIVE_DRIVER") {
             if (busBadge) busBadge.textContent = `🚌 Deactivated`;
             if (busRouteEl) busRouteEl.textContent = `Account status: Inactive in /drivers/${this.driverUid || 'N/A'}`;
+            if (mobileBusBadge) mobileBusBadge.textContent = `🚌 Deactivated`;
         } else if (this.registrationStatus === "READ_ERROR") {
             if (busBadge) busBadge.textContent = `🚌 Read Error`;
             if (busRouteEl) busRouteEl.textContent = `Error reading /drivers/${this.driverUid || 'N/A'}`;
+            if (mobileBusBadge) mobileBusBadge.textContent = `🚌 Read Error`;
         } else {
             if (busBadge) busBadge.textContent = `🚌 Not Registered`;
             if (busRouteEl) busRouteEl.textContent = `Status: Add UID (${this.driverUid || 'N/A'}) under /drivers in Firebase`;
+            if (mobileBusBadge) mobileBusBadge.textContent = `🚌 Not Registered`;
         }
 
         if (driverEmailEl) driverEmailEl.textContent = this.driverEmail || 'Driver Account';
+        if (mobileEmailEl) mobileEmailEl.textContent = this.driverEmail || 'Driver Account';
     }
 
     /**
@@ -742,6 +766,79 @@ class DriverCockpitApp {
      * Setup UI Button Listeners
      */
     setupUIEventListeners() {
+        // Password Eye Visibility Toggle
+        const togglePasswordBtn = document.getElementById('btn-toggle-password-visibility');
+        const passwordInput = document.getElementById('login-password');
+        const eyeIcon = document.getElementById('password-eye-icon');
+        if (togglePasswordBtn && passwordInput && eyeIcon) {
+            togglePasswordBtn.addEventListener('click', () => {
+                const isPassword = passwordInput.type === 'password';
+                passwordInput.type = isPassword ? 'text' : 'password';
+                eyeIcon.textContent = isPassword ? '🙈' : '👁️';
+            });
+        }
+
+        // Forgot Password Modal Handlers
+        const forgotPasswordBtn = document.getElementById('btn-forgot-password');
+        const forgotPasswordModal = document.getElementById('forgot-password-modal');
+        const closeModalBtn = document.getElementById('btn-close-modal');
+        const forgotPasswordForm = document.getElementById('forgot-password-form');
+        const modalFeedback = document.getElementById('modal-feedback-box');
+        const btnSendReset = document.getElementById('btn-send-reset');
+
+        if (forgotPasswordBtn && forgotPasswordModal) {
+            forgotPasswordBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                forgotPasswordModal.classList.remove('hidden');
+                if (modalFeedback) modalFeedback.classList.add('hidden');
+                const loginEmailInput = document.getElementById('login-email');
+                const resetEmailInput = document.getElementById('reset-email');
+                if (resetEmailInput && loginEmailInput && loginEmailInput.value) {
+                    resetEmailInput.value = loginEmailInput.value;
+                }
+            });
+        }
+
+        if (closeModalBtn && forgotPasswordModal) {
+            closeModalBtn.addEventListener('click', () => {
+                forgotPasswordModal.classList.add('hidden');
+            });
+        }
+
+        if (forgotPasswordForm) {
+            forgotPasswordForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const resetEmail = document.getElementById('reset-email').value;
+                if (!resetEmail) return;
+
+                if (btnSendReset) {
+                    btnSendReset.disabled = true;
+                    btnSendReset.innerHTML = `<span class="btn-spinner"></span> <span>Sending...</span>`;
+                }
+                if (modalFeedback) modalFeedback.classList.add('hidden');
+
+                try {
+                    await window.authService.resetPassword(resetEmail);
+                    if (modalFeedback) {
+                        modalFeedback.textContent = "✅ Password reset instructions sent to your email.";
+                        modalFeedback.className = "modal-feedback-box success";
+                        modalFeedback.classList.remove('hidden');
+                    }
+                } catch (err) {
+                    if (modalFeedback) {
+                        modalFeedback.textContent = `⚠️ ${err.message || "Failed to send password reset email."}`;
+                        modalFeedback.className = "modal-feedback-box error";
+                        modalFeedback.classList.remove('hidden');
+                    }
+                } finally {
+                    if (btnSendReset) {
+                        btnSendReset.disabled = false;
+                        btnSendReset.innerHTML = `<span>Send Reset Link ➔</span>`;
+                    }
+                }
+            });
+        }
+
         // Login form submit
         const loginForm = document.getElementById('driver-login-form');
         const authErrorBox = document.getElementById('auth-error-box');
@@ -756,20 +853,35 @@ class DriverCockpitApp {
                 if (authErrorBox) authErrorBox.classList.add('hidden');
                 if (btnLoginSubmit) {
                     btnLoginSubmit.disabled = true;
-                    btnLoginSubmit.textContent = 'Authenticating...';
+                    btnLoginSubmit.innerHTML = `<span class="btn-spinner"></span> <span>Signing in...</span>`;
                 }
 
                 try {
                     await window.authService.login(email, password);
                 } catch (err) {
                     if (authErrorBox) {
-                        authErrorBox.textContent = err.message || "Invalid email or password.";
+                        let userFriendlyMessage = err.message || "Invalid email or password.";
+                        if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+                            userFriendlyMessage = "Invalid driver email or password. Please verify your credentials.";
+                        } else if (err.code === 'auth/too-many-requests') {
+                            userFriendlyMessage = "Access temporarily disabled due to multiple failed attempts. Please try again in a moment.";
+                        } else if (err.code === 'auth/network-request-failed') {
+                            userFriendlyMessage = "Network connection failed. Please check your internet connection.";
+                        }
+                        authErrorBox.innerHTML = `<span>⚠️ ${userFriendlyMessage}</span>`;
                         authErrorBox.classList.remove('hidden');
+
+                        const authCard = document.querySelector('.auth-card');
+                        if (authCard) {
+                            authCard.classList.remove('shake-animation');
+                            void authCard.offsetWidth; // trigger reflow
+                            authCard.classList.add('shake-animation');
+                        }
                     }
                 } finally {
                     if (btnLoginSubmit) {
                         btnLoginSubmit.disabled = false;
-                        btnLoginSubmit.textContent = '🚀 Driver Login';
+                        btnLoginSubmit.innerHTML = `<span>SIGN IN</span> <span class="btn-arrow">➔</span>`;
                     }
                 }
             });
@@ -791,15 +903,93 @@ class DriverCockpitApp {
             });
         }
 
-        // Top nav / Logout button
+        // Mobile Navigation Drawer Toggle & Accessibility
+        const mobileNavToggle = document.getElementById('btn-driver-nav-toggle');
+        const mobileNavMenu = document.getElementById('driver-nav-menu');
+
+        const closeMobileMenu = () => {
+            if (mobileNavMenu && !mobileNavMenu.classList.contains('hidden')) {
+                mobileNavMenu.classList.add('hidden');
+                if (mobileNavToggle) {
+                    mobileNavToggle.setAttribute('aria-expanded', 'false');
+                    mobileNavToggle.setAttribute('aria-label', 'Open navigation menu');
+                }
+            }
+        };
+
+        const openMobileMenu = () => {
+            if (mobileNavMenu && mobileNavMenu.classList.contains('hidden')) {
+                mobileNavMenu.classList.remove('hidden');
+                if (mobileNavToggle) {
+                    mobileNavToggle.setAttribute('aria-expanded', 'true');
+                    mobileNavToggle.setAttribute('aria-label', 'Close navigation menu');
+                }
+            }
+        };
+
+        const toggleMobileMenu = () => {
+            if (mobileNavMenu) {
+                if (mobileNavMenu.classList.contains('hidden')) {
+                    openMobileMenu();
+                } else {
+                    closeMobileMenu();
+                }
+            }
+        };
+
+        if (mobileNavToggle) {
+            mobileNavToggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleMobileMenu();
+            });
+        }
+
+        // Close mobile menu when clicking outside
+        document.addEventListener('click', (e) => {
+            if (mobileNavMenu && !mobileNavMenu.classList.contains('hidden')) {
+                const isClickInside = mobileNavMenu.contains(e.target) || (mobileNavToggle && mobileNavToggle.contains(e.target));
+                if (!isClickInside) {
+                    closeMobileMenu();
+                }
+            }
+        });
+
+        // Close on Escape key press
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' || e.key === 'Esc') {
+                closeMobileMenu();
+            }
+        });
+
+        // Close menu when clicking on navigation links
+        if (mobileNavMenu) {
+            const navLinks = mobileNavMenu.querySelectorAll('a.mobile-nav-link');
+            navLinks.forEach(link => {
+                link.addEventListener('click', () => {
+                    closeMobileMenu();
+                });
+            });
+        }
+
+        // Shared Logout handler for desktop and mobile
+        const handleLogout = async (e) => {
+            if (e) e.preventDefault();
+            closeMobileMenu();
+            if (confirm("Log out of driver account?")) {
+                await window.authService.logout();
+            }
+        };
+
+        // Top nav / Logout button (Desktop)
         const navLogoutBtn = document.getElementById('btn-nav-logout');
         if (navLogoutBtn) {
-            navLogoutBtn.addEventListener('click', async (e) => {
-                e.preventDefault();
-                if (confirm("Log out of driver account?")) {
-                    await window.authService.logout();
-                }
-            });
+            navLogoutBtn.addEventListener('click', handleLogout);
+        }
+
+        // Mobile Drawer / Logout button (Mobile)
+        const mobileNavLogoutBtn = document.getElementById('btn-mobile-nav-logout');
+        if (mobileNavLogoutBtn) {
+            mobileNavLogoutBtn.addEventListener('click', handleLogout);
         }
 
         // Optional test accuracy toggle button for indoor/laptop testing

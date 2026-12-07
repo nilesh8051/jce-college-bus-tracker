@@ -1,133 +1,354 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Live Bus Map | JCE College Bus Tracker</title>
-    <meta name="description" content="Track JCE College buses in real-time. Live GPS locations, speed, and arrival status for all 10 campus routes.">
-    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>JCE Live Campus Transit | Real-Time Bus Tracker</title>
+    <meta name="description"
+        content="Live campus transit tracking for Jain College of Engineering, Belagavi. Real-time GPS locations, route information, arrival status, and speeds for all 10 campus buses.">
+
     <!-- Base & Student Stylesheets -->
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/student.css">
-    
-    <!-- Leaflet CSS (Free OpenStreetMap library, no API key needed) -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
-    
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚌</text></svg>">
+
+    <!-- Leaflet Map CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+
+    <!-- Official JCE Favicon -->
+    <link rel="icon" type="image/png" href="assets/logo.png">
+
+    <!-- Umami Analytics -->
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d">
+    </script>
 </head>
+
 <body class="student-app-layout">
 
-    <!-- Top Navigation -->
-    <header class="top-navbar">
-        <a href="index.html" class="brand-link">
-            <div class="brand-logo">JCE</div>
-            <div class="brand-text">
-                <h1>JCE COLLEGE BUS TRACKER</h1>
-                <p>Live Student Map Portal</p>
+    <!-- 1. HEADER -->
+    <header class="transit-top-header" role="banner">
+        <div class="transit-header-inner">
+            <!-- Left: JCE Logo + Branding -->
+            <a href="index.html" class="transit-brand" aria-label="JCE Live Campus Transit Home">
+                <img src="assets/logo.png" alt="JCE College Logo" class="transit-logo">
+                <div class="transit-brand-info">
+                    <h1 class="transit-title">JCE COLLEGE BUS TRACKER</h1>
+                    <span class="transit-tagline">CONNECT &bull; TRACK &bull; ARRIVE</span>
+                </div>
+            </a>
+
+            <!-- Right: Desktop Navigation -->
+            <div class="transit-header-actions">
+                <nav class="desktop-header-nav" aria-label="Main Navigation">
+                    <a href="index.html" class="header-nav-link">Home</a>
+                    <a href="index.html#campus-routes-section" class="header-nav-link">Routes</a>
+                    <a href="driver.html" class="header-nav-link driver-link">Driver Portal</a>
+                </nav>
             </div>
-        </a>
-        <nav class="nav-links">
-            <a href="index.html" class="nav-btn nav-btn-secondary">🏠 Home</a>
-            <a href="driver.html" class="nav-btn nav-btn-primary">🚌 Driver View</a>
-        </nav>
+        </div>
+
+        <!-- Single Network Status Strip Below Header -->
+        <div class="network-status-strip" aria-live="polite">
+            <span class="pulse-beacon live"></span>
+            <span class="network-status-text">TRANSPORT NETWORK ONLINE</span>
+        </div>
     </header>
 
-    <!-- Configuration Reminder Banner -->
-    <div id="config-banner" class="config-banner hidden">
-        <span>⚠️ <strong>Notice:</strong> Firebase configuration is currently using placeholder credentials. Please paste your actual keys into <code>js/firebase-config.js</code> to connect live updates.</span>
+    <!-- Configuration Reminder Banner (Preserved) -->
+    <div id="config-banner" class="config-banner hidden" role="alert">
+        <span>⚠️ <strong>Notice:</strong> Paste your Firebase Project credentials into
+            <code>js/firebase-config.js</code> to connect live updates.</span>
     </div>
 
-    <!-- Fleet Status Summary Bar -->
-    <section class="fleet-stats-bar">
-        <div class="stats-group">
-            <div class="stat-pill total">
-                <span>Fleet:</span>
-                <strong id="stat-total-count">10</strong>
-            </div>
-            <div class="stat-pill live-stat">
-                <span class="pulse-dot"></span>
-                <span>Live:</span>
-                <strong id="stat-live-count">0</strong>
-            </div>
-            <div class="stat-pill stale-stat">
-                <span>Delayed:</span>
-                <strong id="stat-stale-count">0</strong>
-            </div>
-            <div class="stat-pill offline-stat">
-                <span>Inactive:</span>
-                <strong id="stat-offline-count">10</strong>
+    <!-- Main Transit Experience Layout (Mobile-first Flow: Overview -> Search -> Map -> Selected Bus -> Bus List) -->
+    <main class="transit-main-container" id="main-content">
+
+        <!-- 2. LIVE CAMPUS TRANSIT SUMMARY -->
+        <section class="transit-section overview-section" aria-labelledby="section-transit-overview">
+            <div class="section-title-row">
+                <h2 id="section-transit-overview" class="section-heading">LIVE CAMPUS TRANSIT</h2>
+                <span class="badge-status-pill">REAL-TIME</span>
             </div>
 
-            <!-- Live Diagnostic Status Indicator -->
-            <div class="stat-pill connection-stat">
-                <span>Firebase:</span>
-                <strong id="student-diag-db" style="color:#10b981;">🟢 CONNECTED</strong>
-            </div>
-            <div class="stat-pill connection-stat">
-                <span>RTDB Listener:</span>
-                <strong id="student-diag-listener" style="color:#10b981;">🟢 LISTENING</strong>
-            </div>
-            <div class="stat-pill connection-stat">
-                <span>Buses Received:</span>
-                <strong id="student-diag-buses">0 / 10</strong>
-            </div>
-            <div class="stat-pill connection-stat">
-                <span>Last Event:</span>
-                <strong id="student-diag-last-event" style="font-weight:600;">Waiting for updates...</strong>
-            </div>
-        </div>
+            <!-- 4 Metrics 2x2 Grid (Fleet, Live, Delayed, Offline) -->
+            <div class="metrics-grid-2x2" role="region" aria-label="Fleet Overview Metrics">
+                <!-- FLEET -->
+                <div class="metric-card metric-fleet">
+                    <div class="metric-card-top">
+                        <span class="metric-badge-label">FLEET</span>
+                    </div>
+                    <strong id="stat-total-count" class="metric-number">10</strong>
+                    <span class="metric-subtext">Total Buses</span>
+                </div>
 
-        <div class="view-controls">
-            <button id="btn-recenter-map" class="btn-map-control" title="Fit all active buses in view">
-                <span>🎯 Recenter Fleet</span>
-            </button>
-        </div>
-    </section>
+                <!-- LIVE (Strongest Visual Emphasis) -->
+                <div class="metric-card metric-live">
+                    <div class="metric-card-top">
+                        <span class="pulse-beacon live"></span>
+                        <span class="metric-badge-label">LIVE</span>
+                    </div>
+                    <strong id="stat-live-count" class="metric-number live-glow">0</strong>
+                    <span class="metric-subtext">On Route</span>
+                </div>
 
-    <!-- Main Map and Bus List Split View -->
-    <main class="student-main-content">
-        
-        <!-- Collapsible Sidebar Bus Directory -->
-        <aside id="bus-sidebar" class="bus-sidebar">
-            <div class="sidebar-header">
-                <h2>
-                    <span>College Bus Fleet</span>
-                    <span style="font-size:0.8rem;color:var(--text-muted);font-weight:500;">10 Routes</span>
-                </h2>
-                <div class="filter-wrapper">
-                    <span class="filter-icon">🔍</span>
-                    <input type="text" id="bus-filter-input" class="filter-input" placeholder="Search Bus ID or Route..." autocomplete="off">
+                <!-- DELAYED -->
+                <div class="metric-card metric-delayed">
+                    <div class="metric-card-top">
+                        <span class="metric-badge-label">DELAYED</span>
+                    </div>
+                    <strong id="stat-stale-count" class="metric-number">0</strong>
+                    <span class="metric-subtext">Signal Stale</span>
+                </div>
+
+                <!-- OFFLINE -->
+                <div class="metric-card metric-offline">
+                    <div class="metric-card-top">
+                        <span class="metric-badge-label">OFFLINE</span>
+                    </div>
+                    <strong id="stat-offline-count" class="metric-number">10</strong>
+                    <span class="metric-subtext">Parked / Off-Duty</span>
                 </div>
             </div>
 
-            <!-- Dynamic Bus List Items Container -->
-            <div id="bus-list-container" class="bus-list">
+            <!-- Hidden Diagnostics for JS telemetry handlers -->
+            <div class="hidden-telemetry-hooks" aria-hidden="true">
+                <span id="student-diag-db">Connected</span>
+                <span id="student-diag-buses">0 / 10</span>
+                <span id="student-diag-listener">LISTENING</span>
+                <span id="student-diag-last-event">Waiting...</span>
+                <button id="btn-recenter-map-compact" class="hidden-hook-btn" aria-label="Recenter map"></button>
+            </div>
+        </section>
+
+        <!-- 3. SEARCH (Directly below summary) -->
+        <section class="transit-section search-section" aria-label="Bus Search and Filter">
+            <div class="transit-search-bar">
+                <span class="search-leading-icon" aria-hidden="true">🔎</span>
+                <input type="text" id="bus-filter-input" class="search-input-field"
+                    placeholder="Search bus, route or stop..." autocomplete="off"
+                    aria-label="Search bus, route or stop">
+                <button type="button" id="btn-clear-search" class="btn-clear-search hidden"
+                    aria-label="Clear search text">✕</button>
+            </div>
+        </section>
+
+        <!-- Location Toast Notification -->
+        <div id="location-feedback-toast" class="location-feedback-toast hidden" role="alert">
+            <span class="toast-icon">📍</span>
+            <div class="toast-content">
+                <strong id="toast-title">Location Notice</strong>
+                <p id="toast-message">Allow location permission to see your position and distance to buses.</p>
+            </div>
+            <button id="btn-close-location-toast" class="btn-toast-close" aria-label="Dismiss notification">✕</button>
+        </div>
+
+        <!-- 4. PRIMARY LIVE MAP (Directly after search) -->
+        <section class="transit-section map-section-card" id="map-experience-section" aria-label="Live Campus Transit Map">
+            <div class="map-card-shell" id="map-card-shell">
+                <!-- Full Screen Top Navigation Bar (Visible only in Full Screen Mode) -->
+                <div class="full-map-top-bar hidden" id="full-map-top-bar">
+                    <div class="full-map-title-group">
+                        <button type="button" id="btn-back-full-map" class="btn-full-map-back" aria-label="Back to normal map">←</button>
+                        <div>
+                            <strong class="full-map-title">Live Campus Map</strong>
+                            <span class="full-map-subtitle">Track all buses in real time</span>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-exit-full-map" class="btn-exit-full-map"
+                        title="Exit Full Map" aria-label="Exit Full Screen Map">
+                        <span>✕ EXIT FULL MAP</span>
+                    </button>
+                </div>
+
+                <!-- Leaflet Map Container (Single Map Instance) -->
+                <div id="map" class="transit-leaflet-map" role="application" aria-label="Live interactive map"></div>
+
+                <!-- Floating Map Overlay Controls -->
+                <div class="map-floating-overlay">
+                    <!-- Top Left: Location Status Pill -->
+                    <div id="student-location-status-pill" class="location-status-pill inactive">
+                        <span class="location-status-dot"></span>
+                        <span id="location-status-text">Location Inactive</span>
+                    </div>
+
+                    <!-- 1. Upper Right: Prominent Full Map Button -->
+                    <button type="button" id="btn-full-map" class="btn-full-map-upper"
+                        title="Open Full Screen Map" aria-label="Open Full Map">
+                        <span class="full-map-icon" aria-hidden="true">⛶</span>
+                        <span class="btn-action-label">Full Map</span>
+                    </button>
+
+                    <!-- Lower Right Controls Group (My Location) -->
+                    <div class="map-lower-right-group">
+                        <!-- Branded Dark Navy My Location Button -->
+                        <button type="button" id="btn-my-location" class="btn-my-location-pill"
+                            title="Show my current location" aria-label="Show my location">
+                            <span class="location-arrow-icon" aria-hidden="true">📍</span>
+                            <span class="btn-action-label">My Location</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Full Map Floating Bottom Mini Card (Visible only in Full Screen Mode) -->
+                <div class="full-map-selected-sheet hidden" id="full-map-selected-sheet">
+                    <div class="sheet-bus-header">
+                        <span class="sheet-bus-badge" id="full-sheet-bus-name">BUS 01</span>
+                        <span class="sheet-bus-route" id="full-sheet-bus-route">Mahantesh Nagar</span>
+                        <span id="full-sheet-bus-status" class="sheet-bus-status"></span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. SELECTED / PRIORITY BUS CARD (Immediately below map) -->
+        <section class="transit-section selected-bus-section" aria-labelledby="selected-bus-heading">
+            <div id="selected-bus-panel" class="passenger-bus-card">
+                <!-- Header: Bus Name, Route & Status -->
+                <div class="passenger-card-header">
+                    <div class="bus-identity-block">
+                        <div class="bus-icon-badge">🚌</div>
+                        <div>
+                            <h2 id="panel-bus-name" class="passenger-bus-name">BUS 01</h2>
+                            <div id="panel-bus-route" class="passenger-route-name">Mahantesh Nagar</div>
+                        </div>
+                    </div>
+                    <div id="panel-bus-status" class="passenger-status-wrapper">
+                        <span class="status-chip live"><span class="pulse-beacon live"></span> LIVE</span>
+                    </div>
+                </div>
+
+                <!-- 2 Passenger Information Blocks (Speed, Distance) -->
+                <div class="passenger-metrics-grid">
+                    <!-- SPEED -->
+                    <div class="passenger-metric-box">
+                        <strong id="panel-bus-speed" class="passenger-metric-val">0 km/h</strong>
+                        <span class="passenger-metric-label">SPEED</span>
+                    </div>
+
+                    <!-- DISTANCE -->
+                    <div class="passenger-metric-box" id="panel-bus-distance-item">
+                        <strong id="panel-bus-distance" class="passenger-metric-val highlight-gold is-status-msg">Locating...</strong>
+                        <span class="passenger-metric-label">DISTANCE</span>
+                    </div>
+                </div>
+
+                <!-- Expandable Route Stops Vertical Timeline (Collapsed by default) -->
+                <div id="panel-bus-stops-container" class="passenger-stops-panel hidden">
+                    <button type="button" id="btn-toggle-route-stops" class="stops-toggle-btn"
+                        aria-expanded="false" aria-controls="panel-bus-stops-timeline">
+                        <div class="stops-panel-header">
+                            <span class="stops-header-icon">🚏</span>
+                            <span id="panel-stops-count-label" class="stops-header-title">ROUTE STOPS</span>
+                        </div>
+                        <span class="stops-expand-arrow">▼</span>
+                    </button>
+                    <div id="panel-bus-stops-timeline" class="stops-timeline-container hidden">
+                        <ol id="panel-bus-stops-list" class="stops-timeline-list">
+                            <!-- Populated dynamically if route stops are available -->
+                        </ol>
+                    </div>
+                </div>
+
+                <!-- Meta Details: Driver Name & Relative Time Freshness -->
+                <div class="passenger-meta-row">
+                    <div class="passenger-meta-item">
+                        <span class="meta-label">Assigned Driver:</span>
+                        <strong id="panel-bus-driver" class="meta-val">Assigned Driver</strong>
+                    </div>
+                    <div class="passenger-meta-item">
+                        <span class="meta-label">Updated:</span>
+                        <strong id="panel-bus-updated" class="meta-val">Just now</strong>
+                    </div>
+
+                    <!-- Preserved hidden DOM hook for JS compatibility -->
+                    <span id="panel-bus-accuracy" class="hidden-telemetry-hook">Accurate</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. CAMPUS BUSES FLEET LIST (Live buses first, then offline buses) -->
+        <section class="transit-section bus-directory-section" id="campus-buses-anchor" aria-labelledby="fleet-list-title">
+            <div class="directory-header-row">
+                <div>
+                    <h2 id="fleet-list-title" class="directory-title">CAMPUS BUSES</h2>
+                    <span class="directory-subtitle">10 buses in fleet &bull; Sorted by live status</span>
+                </div>
+                <span class="fleet-count-chip">10 ROUTES</span>
+            </div>
+
+            <!-- Scrollable Bus Cards List -->
+            <div id="bus-list-container" class="bus-cards-container" role="list">
                 <!-- Populated dynamically by js/student.js -->
             </div>
-        </aside>
-
-        <!-- Leaflet Map Viewport -->
-        <div class="map-viewport-container">
-            <div id="map"></div>
-            
-            <!-- Mobile Toggle Button for Sidebar Drawer -->
-            <button id="mobile-sidebar-toggle" class="mobile-sidebar-toggle">
-                <span>📋 Bus List</span>
-            </button>
-        </div>
+        </section>
 
     </main>
 
-    <!-- Leaflet JS -->
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-    
-    <!-- Firebase Compat SDKs (Free & Standalone) -->
+    <!-- 7. OFFICIAL JCE FOOTER -->
+    <footer class="transit-page-footer" role="contentinfo">
+        <p class="credit-main">Built for JCE. <span class="credit-highlight">Engineered by Nilesh.</span></p>
+        <p class="credit-sub">Civil Engineering Student &bull; JCE Belagavi</p>
+    </footer>
+
+    <!-- 8. FIXED MOBILE BOTTOM NAVIGATION BAR (HOME, BUSES, MAP, ROUTES) -->
+    <nav class="mobile-bottom-navbar" aria-label="Mobile Bottom Navigation">
+        <a href="index.html" class="bottom-nav-item" id="nav-item-home" aria-label="Home">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                </svg>
+            </span>
+            <span class="nav-label">HOME</span>
+        </a>
+        <button type="button" class="bottom-nav-item" id="nav-item-buses" aria-label="Campus Buses">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="3" width="16" height="15" rx="3"/>
+                    <path d="M4 11h16"/>
+                    <path d="M8 7h.01"/>
+                    <path d="M16 7h.01"/>
+                    <path d="M6 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2"/>
+                    <path d="M15 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2"/>
+                </svg>
+            </span>
+            <span class="nav-label">BUSES</span>
+        </button>
+        <button type="button" class="bottom-nav-item active" id="nav-item-map" aria-label="Live Map">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/>
+                    <line x1="9" y1="3" x2="9" y2="18"/>
+                    <line x1="15" y1="6" x2="15" y2="21"/>
+                </svg>
+            </span>
+            <span class="nav-label">MAP</span>
+        </button>
+        <a href="index.html#campus-routes-section" class="bottom-nav-item" id="nav-item-routes" aria-label="Campus Routes">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="6" cy="19" r="3"/>
+                    <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/>
+                    <circle cx="18" cy="5" r="3"/>
+                </svg>
+            </span>
+            <span class="nav-label">ROUTES</span>
+        </a>
+    </nav>
+
+    <!-- Leaflet Map Engine -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <!-- Firebase SDKs -->
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
-    
+
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20260905_3"></script>
-    <script src="js/student.js?v=20260905_3"></script>
+    <script src="js/firebase-config.js?v=20260907_3"></script>
+    <script src="js/student.js?v=20260907_3"></script>
 </body>
+
 </html>
