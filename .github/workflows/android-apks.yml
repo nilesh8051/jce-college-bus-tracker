@@ -1,0 +1,106 @@
+name: Build JCE Android APKs (Free CI)
+
+on:
+  push:
+    branches:
+      - feat/native-ecosystem
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Which app(s) to build"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - student
+          - driver
+          - admin
+      build_type:
+        description: "APK build variant (debug installs immediately; release uses GitHub keystore secrets)"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+
+jobs:
+  test-and-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  build-apks:
+    needs: test-and-typecheck
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ (github.event_name == 'push' || inputs.app == 'all') && fromJSON('["student","driver","admin"]') || fromJSON(format('["{0}"]', inputs.app)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build @jce/common-services
+        run: npm --workspace=@jce/common-services run build
+
+      - name: Expo Prebuild Android
+        working-directory: apps/${{ matrix.app }}
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: npx expo prebuild --platform android --clean
+
+      - name: Configure Release Signing (if release build requested)
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing. Use build_type=debug or configure GitHub keystore secrets."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 --decode > "apps/${{ matrix.app }}/android/jce-release.keystore"
+          printf "storeFile=../jce-release.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+            "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > "apps/${{ matrix.app }}/android/keystore.properties"
+          node scripts/apply-release-signing.js "apps/${{ matrix.app }}/android"
+
+      - name: Build Android APK
+        working-directory: apps/${{ matrix.app }}/android
+        run: |
+          mkdir -p ../../../builds/apks
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk "../../../builds/apks/jce-${{ matrix.app }}-release.apk"
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "../../../builds/apks/jce-${{ matrix.app }}-debug.apk"
+          fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jce-${{ matrix.app }}-${{ inputs.build_type == 'release' && 'release' || 'debug' }}-apk
+          path: builds/apks/jce-${{ matrix.app }}-${{ inputs.build_type == 'release' && 'release' || 'debug' }}.apk
+          retention-days: 30
