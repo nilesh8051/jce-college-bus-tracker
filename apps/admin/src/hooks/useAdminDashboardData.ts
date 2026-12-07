@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
+import {
+  AdminProfile,
+  AuditLogEntry,
+  BusTelemetry,
+  DailyBusAnalytics,
+  DriverProfile,
+  INITIAL_ROUTES,
+  RouteDefinition,
+  StudentProfile,
+  SystemConfig,
+  TripRecord,
+} from '@jce/common-services';
+import {
+  appendAuditLog,
+  buildDefaultBusMap,
+  DEFAULT_SYSTEM_CONFIG,
+  fetchDailyAnalytics,
+  fetchDailyAnalyticsRange,
+  fetchSystemConfigOnce,
+  fetchTripsForBus,
+  formatUtcDateKey,
+  subscribeToAllDrivers,
+  subscribeToAllStudents,
+  subscribeToAuditLogs,
+  subscribeToBuses,
+  subscribeToConnectionState,
+  subscribeToRoutes,
+} from '@jce/firebase';
+import { getRecentIstDateKeys } from '../utils/analyticsReports';
+
+export function useAdminDashboardData(admin: AdminProfile | null) {
+  const [busMap, setBusMap] = useState<Record<string, BusTelemetry>>(buildDefaultBusMap);
+  const [drivers, setDrivers] = useState<DriverProfile[]>([]);
+  const [students, setStudents] = useState<StudentProfile[]>([]);
+  const [routesMap, setRoutesMap] = useState<Record<string, RouteDefinition>>(INITIAL_ROUTES);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [dailyAnalytics, setDailyAnalytics] = useState<DailyBusAnalytics[]>([]);
+  const [weeklyAnalytics, setWeeklyAnalytics] = useState<DailyBusAnalytics[]>([]);
+  const [recentTrips, setRecentTrips] = useState<TripRecord[]>([]);
+  const [systemConfig, setSystemConfig] = useState<SystemConfig>(DEFAULT_SYSTEM_CONFIG);
+  const [isConnected, setIsConnected] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now());
+  const [selectedTripBusId, setSelectedTripBusId] = useState('ALL');
+  const [selectedDateKey, setSelectedDateKey] = useState(formatUtcDateKey());
+
+  const refreshAnalyticsAndTrips = useCallback(
+    async (dateKey: string = selectedDateKey, busFilter: string = selectedTripBusId) => {
+      try {
+        const recentKeys = getRecentIstDateKeys(7);
+        const [daily, weekly] = await Promise.all([
+          fetchDailyAnalytics(dateKey),
+          fetchDailyAnalyticsRange(recentKeys),
+        ]);
+        setDailyAnalytics(daily);
+        setWeeklyAnalytics(weekly);
+
+        if (busFilter === 'ALL') {
+          const allBusIds = Object.keys(busMap);
+          const tripArrays = await Promise.all(
+            allBusIds.slice(0, 12).map((id) => fetchTripsForBus(id, 10))
+          );
+          const combined = tripArrays
+            .flat()
+            .sort((a, b) => b.startTime - a.startTime);
+          setRecentTrips(combined);
+        } else {
+          const busTrips = await fetchTripsForBus(busFilter, 25);
+          setRecentTrips(busTrips);
+        }
+      } catch (err) {
+        setError((err as Error)?.message || 'Failed to load analytics/trips.');
+      }
+    },
+    [busMap, selectedDateKey, selectedTripBusId]
+  );
+
+  useEffect(() => {
+    if (!admin) return;
+
+    let netOnline = true;
+    let fbOnline = false;
+    const syncConn = () => setIsConnected(netOnline && fbOnline);
+
+    const netUnsub = NetInfo.addEventListener((s) => {
+      netOnline = Boolean(s.isConnected);
+      syncConn();
+    });
+    const fbUnsub = subscribeToConnectionState((c) => {
+      fbOnline = c;
+      syncConn();
+    });
+
+    let activeUnsubs: Array<() => void> = [];
+
+    const attachAll = () => {
+      if (activeUnsubs.length > 0) return;
+      activeUnsubs = [
+        subscribeToBuses(
+          (merged) => {
+            setBusMap(merged);
+            setLoading(false);
+          },
+          (err) => {
+            setError(err.message);
+            setLoading(false);
+          }
+        ),
+        subscribeToAllDrivers(setDrivers, (err) => setError(err.message)),
+        subscribeToAllStudents(setStudents, (err) => setError(err.message)),
+        subscribeToRoutes(setRoutesMap, (err) => setError(err.message)),
+        subscribeToAuditLogs(40, setAuditLogs, (err) => setError(err.message)),
+      ];
+    };
+
+    const detachAll = () => {
+      activeUnsubs.forEach((fn) => fn());
+      activeUnsubs = [];
+    };
+
+    attachAll();
+    fetchSystemConfigOnce().then(setSystemConfig).catch(() => {});
+
+    const appSub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') {
+        setNowMs(Date.now());
+        attachAll();
+      } else {
+        detachAll();
+      }
+    });
+
+    return () => {
+      appSub.remove();
+      netUnsub();
+      fbUnsub();
+      detachAll();
+    };
+  }, [admin]);
+
+  useEffect(() => {
+    if (!admin) return;
+    refreshAnalyticsAndTrips(selectedDateKey, selectedTripBusId);
+  }, [admin, selectedDateKey, selectedTripBusId]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const logAction = useCallback(
+    async (action: string, target: string, details?: string) => {
+      if (!admin) return;
+      await appendAuditLog({
+        actorUid: admin.uid,
+        actorEmail: admin.email,
+        action,
+        target,
+        details,
+      }).catch(() => {});
+    },
+    [admin]
+  );
+
+  return {
+    buses: Object.values(busMap).sort((a, b) =>
+      a.busId.localeCompare(b.busId, undefined, { numeric: true })
+    ),
+    busMap,
+    drivers,
+    students,
+    routesMap,
+    auditLogs,
+    dailyAnalytics,
+    weeklyAnalytics,
+    recentTrips,
+    systemConfig,
+    setSystemConfig,
+    isConnected,
+    loading,
+    error,
+    nowMs,
+    selectedTripBusId,
+    setSelectedTripBusId,
+    selectedDateKey,
+    setSelectedDateKey,
+    refreshAnalyticsAndTrips,
+    logAction,
+  };
+}

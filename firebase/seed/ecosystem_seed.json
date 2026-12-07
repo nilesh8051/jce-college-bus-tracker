@@ -1,0 +1,1005 @@
+{
+  "buses": {
+    "BUS_01": {
+      "busId": "BUS_01",
+      "name": "Bus 01",
+      "route": "Mahantesh Nagar",
+      "latitude": 15.796169,
+      "longitude": 74.473989,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Balu",
+      "vehicleNumber": "KA 22 AA (incomplete)",
+      "active": true
+    },
+    "BUS_02": {
+      "busId": "BUS_02",
+      "name": "Bus 02",
+      "route": "CBT",
+      "latitude": 15.799,
+      "longitude": 74.476,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Shridhar",
+      "vehicleNumber": "KA 22 C 3082",
+      "active": true
+    },
+    "BUS_03": {
+      "busId": "BUS_03",
+      "name": "Bus 03",
+      "route": "Ganeshpur",
+      "latitude": 15.793,
+      "longitude": 74.47,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Rohit",
+      "vehicleNumber": "KA 22 C 2811",
+      "active": true
+    },
+    "BUS_04": {
+      "busId": "BUS_04",
+      "name": "Bus 04",
+      "route": "APMC",
+      "latitude": 15.795,
+      "longitude": 74.48,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Bharat",
+      "vehicleNumber": "KA 17 C 1801",
+      "active": true
+    },
+    "BUS_05": {
+      "busId": "BUS_05",
+      "name": "Bus 05",
+      "route": "Vadagaon",
+      "latitude": 15.802,
+      "longitude": 74.469,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Maruti",
+      "vehicleNumber": "KA 22 B 9236",
+      "active": true
+    },
+    "BUS_06": {
+      "busId": "BUS_06",
+      "name": "Bus 06",
+      "route": "Kapileshwar",
+      "latitude": 15.789,
+      "longitude": 74.477,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Atul",
+      "vehicleNumber": "KA 22 AA 8993",
+      "active": true
+    },
+    "BUS_07": {
+      "busId": "BUS_07",
+      "name": "Bus 07",
+      "route": "Angol",
+      "latitude": 15.804,
+      "longitude": 74.483,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Nagaraj",
+      "vehicleNumber": "KA 22 C 0904",
+      "active": true
+    },
+    "BUS_08": {
+      "busId": "BUS_08",
+      "name": "Bus 08",
+      "route": "R.C. Nagar",
+      "latitude": 15.786,
+      "longitude": 74.466,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Manju",
+      "vehicleNumber": "KA 22 AA 5188",
+      "active": true
+    },
+    "BUS_09": {
+      "busId": "BUS_09",
+      "name": "Bus 09",
+      "route": "Virat Hotel",
+      "latitude": 15.809,
+      "longitude": 74.473,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Rudrayya",
+      "vehicleNumber": "KA 22 C 0902",
+      "active": true
+    },
+    "BUS_10": {
+      "busId": "BUS_10",
+      "name": "Bus 10",
+      "route": "Machhe",
+      "latitude": 15.782,
+      "longitude": 74.486,
+      "accuracy": 10,
+      "speed": 0,
+      "heading": 0,
+      "timestamp": 0,
+      "status": "offline",
+      "driverName": "Arjun",
+      "vehicleNumber": "KA 22 C 6519",
+      "active": true
+    }
+  },
+  "drivers": {
+    "7gz17daNXIO03RP6SfnfvrLIkjP2": {
+      "name": "Nilesh",
+      "email": "nileshmakannavar8051@gmail.com",
+      "busId": "BUS_01",
+      "role": "driver",
+      "active": true
+    }
+  },
+  "routes": {
+    "BUS_01": {
+      "busId": "BUS_01",
+      "routeName": "Mahantesh Nagar",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Ramdev Hotel",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Shreenagar Garden (Double Road)",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Vantamure Sai Mandir",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "More",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "Nandini Dairy",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "Sidnal Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "Karnataka Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 8,
+          "name": "Supriya Hotel",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 9,
+          "name": "Killa",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 10,
+          "name": "RTO",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 11,
+          "name": "Chanamma Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 12,
+          "name": "College Road",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 13,
+          "name": "Bogarwes Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 14,
+          "name": "Station Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 15,
+          "name": "1st Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 16,
+          "name": "2nd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 17,
+          "name": "3rd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 18,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 19,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_02": {
+      "busId": "BUS_02",
+      "routeName": "CBT",
+      "stops": [
+        {
+          "order": 1,
+          "name": "C B T",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Killa Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "R T O Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "Chanamma Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "College Road",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "Bogarwes Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "Fish Market",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 8,
+          "name": "Station Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 9,
+          "name": "1st Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 10,
+          "name": "2nd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 11,
+          "name": "3rd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 12,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 13,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_03": {
+      "busId": "BUS_03",
+      "routeName": "Ganeshpur",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Ganeshpur (More)",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Vinayka Nagar",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Ganapathi Temple",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "Hanuman Nagar Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "Chanamma Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "College Road",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "Bogarves",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 8,
+          "name": "Station Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 9,
+          "name": "1st Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 10,
+          "name": "2nd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 11,
+          "name": "3rd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 12,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 13,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_04": {
+      "busId": "BUS_04",
+      "routeName": "APMC",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Sadashiv Nagar",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Lakshmi Complex",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Ayodhya Nagar Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "APMC Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "Azam Nagar Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "Chanamma Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "College Road",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 8,
+          "name": "Bogarwes",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 9,
+          "name": "Fish Market",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 10,
+          "name": "Station Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 11,
+          "name": "1st Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 12,
+          "name": "2nd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 13,
+          "name": "3rd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 14,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 15,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_05": {
+      "busId": "BUS_05",
+      "routeName": "Vadagaon",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Goavas (Dak Bungalow)",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Suraj Cold Drinks",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Nath Pai Circle",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "Vadgoan",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "Gomtesh High School",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "Gogte College",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "R P D Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 8,
+          "name": "3rd Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 9,
+          "name": "Bemco Stop",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 10,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 11,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_06": {
+      "busId": "BUS_06",
+      "routeName": "Kapileshwar",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Kapileshwar Temple",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Shivaji Garden",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Goavas",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "RPD",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "3rd Railway Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_07": {
+      "busId": "BUS_07",
+      "routeName": "Angol",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Marathi School",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Bhagya Nagar Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Harimandir",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "3rd Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "Bemco Stop",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "Majagaon Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "Khadarwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 8,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 9,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_08": {
+      "busId": "BUS_08",
+      "routeName": "R.C. Nagar",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Narayan Hotel",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "SBI",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Madoli Road",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "Park",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "2nd Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "3rd Gate",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 7,
+          "name": "Bemco Stop",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 8,
+          "name": "Majagaon",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 9,
+          "name": "Khadarwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 10,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 11,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_09": {
+      "busId": "BUS_09",
+      "routeName": "Virat Hotel",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Virat Hotel",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Bemco Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Majagaon Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "Khadarwadi Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    },
+    "BUS_10": {
+      "busId": "BUS_10",
+      "routeName": "Machhe",
+      "stops": [
+        {
+          "order": 1,
+          "name": "Sai Garage",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 2,
+          "name": "Machhe Hostel",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 3,
+          "name": "Majagaon Cross",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 4,
+          "name": "Khadarwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 5,
+          "name": "Peeranwadi",
+          "latitude": null,
+          "longitude": null,
+          "coordinatesStatus": "unconfigured"
+        },
+        {
+          "order": 6,
+          "name": "JAIN College Campus",
+          "latitude": 15.796169,
+          "longitude": 74.473989,
+          "coordinatesStatus": "verified"
+        }
+      ]
+    }
+  },
+  "system": {
+    "appName": "JCE College Bus Tracker",
+    "version": "2.0.0",
+    "lastUpdated": 1796642933596,
+    "maintenanceMode": false,
+    "allowGuestStudentTracking": true,
+    "announcement": "",
+    "liveThresholdMs": 30000,
+    "staleThresholdMs": 120000
+  }
+}

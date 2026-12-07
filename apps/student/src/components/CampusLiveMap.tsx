@@ -1,0 +1,411 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import MapLibreGL from '@maplibre/maplibre-react-native';
+import {
+  BusFreshnessStatus,
+  BusTelemetry,
+  Coordinates,
+  DEFAULT_MAP_CENTER,
+  DEFAULT_MAP_ZOOM,
+  getCalculatedBusStatus,
+  isValidCoordinate,
+  JCE_CAMPUS_COORDS,
+  RouteDefinition,
+} from '@jce/common-services';
+import { JCE_COLORS, JCE_RADII } from '@jce/shared-ui';
+
+// Zero-cost open-source vector map style (OpenFreeMap / OpenStreetMap data, no API key)
+const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+
+MapLibreGL.setAccessToken(null);
+
+interface CampusLiveMapProps {
+  buses: BusTelemetry[];
+  selectedBusId: string;
+  selectedRoute?: RouteDefinition;
+  studentCoords: Coordinates | null;
+  nowMs: number;
+  liveThresholdMs?: number;
+  staleThresholdMs?: number;
+  isFullScreen: boolean;
+  onToggleFullScreen: () => void;
+  onSelectBus: (busId: string) => void;
+  onRequestStudentLocation: () => Promise<Coordinates | null>;
+}
+
+export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
+  buses,
+  selectedBusId,
+  selectedRoute,
+  studentCoords,
+  nowMs,
+  liveThresholdMs,
+  staleThresholdMs,
+  isFullScreen,
+  onToggleFullScreen,
+  onSelectBus,
+  onRequestStudentLocation,
+}) => {
+  const cameraRef = useRef<MapLibreGL.CameraRef>(null);
+  const [mapError, setMapError] = useState(false);
+
+  const selectedBus = buses.find((b) => b.busId === selectedBusId);
+
+  useEffect(() => {
+    if (
+      selectedBus &&
+      isValidCoordinate(selectedBus.latitude, selectedBus.longitude)
+    ) {
+      cameraRef.current?.setCamera({
+        centerCoordinate: [
+          selectedBus.longitude as number,
+          selectedBus.latitude as number,
+        ],
+        zoomLevel: 15,
+        animationDuration: 700,
+      });
+    }
+  }, [selectedBusId]);
+
+  const focusCampus = () => {
+    cameraRef.current?.setCamera({
+      centerCoordinate: DEFAULT_MAP_CENTER,
+      zoomLevel: DEFAULT_MAP_ZOOM,
+      animationDuration: 700,
+    });
+  };
+
+  const focusStudent = async () => {
+    const loc = studentCoords || (await onRequestStudentLocation());
+    if (loc) {
+      cameraRef.current?.setCamera({
+        centerCoordinate: [loc.longitude, loc.latitude],
+        zoomLevel: 15.5,
+        animationDuration: 700,
+      });
+    }
+  };
+
+  const getPinColor = (status: BusFreshnessStatus) => {
+    if (status === 'live') return JCE_COLORS.live;
+    if (status === 'stale') return JCE_COLORS.stale;
+    return JCE_COLORS.offline;
+  };
+
+  const verifiedStops =
+    selectedRoute?.stops.filter(
+      (s) =>
+        s.coordinatesStatus === 'verified' &&
+        isValidCoordinate(s.latitude, s.longitude) &&
+        !(
+          Math.abs((s.latitude as number) - JCE_CAMPUS_COORDS.latitude) < 0.0001 &&
+          Math.abs((s.longitude as number) - JCE_CAMPUS_COORDS.longitude) < 0.0001
+        )
+    ) || [];
+
+  return (
+    <View style={[styles.shell, isFullScreen && styles.shellFullScreen]}>
+      <MapLibreGL.MapView
+        style={styles.map}
+        mapStyle={OPENFREEMAP_LIBERTY_STYLE}
+        logoEnabled={false}
+        attributionEnabled={true}
+        onDidFailLoadingMap={() => setMapError(true)}
+      >
+        <MapLibreGL.Camera
+          ref={cameraRef}
+          defaultSettings={{
+            centerCoordinate: DEFAULT_MAP_CENTER,
+            zoomLevel: DEFAULT_MAP_ZOOM,
+          }}
+        />
+
+        {/* JCE Campus Main Transit Hub */}
+        <MapLibreGL.PointAnnotation
+          id="jce-campus-hub"
+          coordinate={[JCE_CAMPUS_COORDS.longitude, JCE_CAMPUS_COORDS.latitude]}
+        >
+          <View style={styles.campusBadge}>
+            <Text style={styles.campusTitle}>JCE CAMPUS</Text>
+          </View>
+        </MapLibreGL.PointAnnotation>
+
+        {/* Verified Route Stop Pins (excluding Campus duplicate) */}
+        {verifiedStops.map((stop) => (
+          <MapLibreGL.PointAnnotation
+            key={`stop-${selectedBusId}-${stop.order}`}
+            id={`stop-${selectedBusId}-${stop.order}`}
+            coordinate={[stop.longitude as number, stop.latitude as number]}
+          >
+            <View style={styles.stopPin}>
+              <Text style={styles.stopPinText}>{stop.order}</Text>
+            </View>
+          </MapLibreGL.PointAnnotation>
+        ))}
+
+        {/* Student Private Local GPS Marker */}
+        {studentCoords ? (
+          <MapLibreGL.PointAnnotation
+            id="student-local-marker"
+            coordinate={[studentCoords.longitude, studentCoords.latitude]}
+          >
+            <View style={styles.studentOuter}>
+              <View style={styles.studentInner} />
+            </View>
+          </MapLibreGL.PointAnnotation>
+        ) : null}
+
+        {/* Fleet Bus Markers */}
+        {buses
+          .filter((b) => isValidCoordinate(b.latitude, b.longitude))
+          .map((bus) => {
+            const status = getCalculatedBusStatus(
+              bus,
+              nowMs,
+              liveThresholdMs,
+              staleThresholdMs
+            );
+            const isSelected = bus.busId === selectedBusId;
+            return (
+              <MapLibreGL.PointAnnotation
+                key={bus.busId}
+                id={`bus-${bus.busId}`}
+                coordinate={[bus.longitude as number, bus.latitude as number]}
+                onSelected={() => onSelectBus(bus.busId)}
+              >
+                <View
+                  style={[
+                    styles.busMarker,
+                    {
+                      borderColor: getPinColor(status),
+                      backgroundColor: isSelected
+                        ? JCE_COLORS.navy
+                        : JCE_COLORS.white,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.busDot,
+                      { backgroundColor: getPinColor(status) },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.busMarkerText,
+                      isSelected && { color: JCE_COLORS.gold },
+                    ]}
+                  >
+                    {bus.busId.replace('_', ' ')}
+                  </Text>
+                </View>
+              </MapLibreGL.PointAnnotation>
+            );
+          })}
+      </MapLibreGL.MapView>
+
+      {/* Top Overlay Controls */}
+      <View style={styles.topOverlay}>
+        <View style={styles.locPill}>
+          <View
+            style={[
+              styles.locDot,
+              {
+                backgroundColor: studentCoords
+                  ? JCE_COLORS.live
+                  : JCE_COLORS.offline,
+              },
+            ]}
+          />
+          <Text style={styles.locPillText}>
+            {studentCoords ? 'GPS Active' : 'GPS Off'}
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          onPress={onToggleFullScreen}
+          style={styles.controlBtn}
+        >
+          <Text style={styles.controlBtnText}>
+            {isFullScreen ? 'Exit Full Map' : 'Full Map'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Bottom Right Quick Focus Buttons */}
+      <View style={styles.bottomControls}>
+        <TouchableOpacity onPress={focusCampus} style={styles.controlBtn}>
+          <Text style={styles.controlBtnText}>Campus</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={focusStudent} style={styles.myLocBtn}>
+          <Text style={styles.myLocBtnText}>My Location</Text>
+        </TouchableOpacity>
+      </View>
+
+      {mapError ? (
+        <View style={styles.mapErrorBar}>
+          <Text style={styles.mapErrorText}>
+            Map tiles unavailable offline. Live telemetry still updates below.
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  shell: {
+    height: 310,
+    borderRadius: JCE_RADII.xl,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+    backgroundColor: '#E2E8F0',
+  },
+  shellFullScreen: {
+    height: 540,
+  },
+  map: {
+    flex: 1,
+  },
+  topOverlay: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  locPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: JCE_RADII.full,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+  },
+  locDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  locPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: JCE_COLORS.textPrimary,
+  },
+  bottomControls: {
+    position: 'absolute',
+    bottom: 10,
+    right: 10,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  controlBtn: {
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.full,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderStrong,
+  },
+  controlBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
+  myLocBtn: {
+    backgroundColor: JCE_COLORS.navy,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.full,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.gold,
+  },
+  myLocBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  campusBadge: {
+    backgroundColor: JCE_COLORS.navy,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: JCE_RADII.sm,
+    borderWidth: 1.5,
+    borderColor: JCE_COLORS.gold,
+  },
+  campusTitle: {
+    color: JCE_COLORS.gold,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  busMarker: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: JCE_RADII.sm,
+    borderWidth: 2,
+  },
+  busDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  busMarkerText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
+  stopPin: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: JCE_COLORS.blue,
+    borderWidth: 2,
+    borderColor: JCE_COLORS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stopPinText: {
+    color: JCE_COLORS.white,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  studentOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(37, 99, 235, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studentInner: {
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: JCE_COLORS.blueLight,
+    borderWidth: 2,
+    borderColor: JCE_COLORS.white,
+  },
+  mapErrorBar: {
+    position: 'absolute',
+    bottom: 48,
+    left: 10,
+    right: 10,
+    backgroundColor: 'rgba(11, 23, 48, 0.9)',
+    padding: 8,
+    borderRadius: JCE_RADII.sm,
+  },
+  mapErrorText: {
+    color: JCE_COLORS.white,
+    fontSize: 11,
+    textAlign: 'center',
+  },
+});

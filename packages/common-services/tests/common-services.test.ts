@@ -1,0 +1,253 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildBusTelemetryUpdate,
+  buildCsvReport,
+  calculateDistanceMeters,
+  calculatePathDistanceKm,
+  evaluateGpsTransmission,
+  filterBusesByQuery,
+  formatDistance,
+  formatRelativeTime,
+  getCalculatedBusStatus,
+  INITIAL_BUSES,
+  INITIAL_ROUTES,
+  JCE_CAMPUS_COORDS,
+  MemoryQueueStorage,
+  OfflineGpsQueue,
+  sortBusesByPriority,
+  speedMsToKmh,
+} from '../src/index';
+
+test('INITIAL_BUSES and INITIAL_ROUTES preserve all 10 buses and campus endpoints', () => {
+  assert.equal(INITIAL_BUSES.length, 10);
+  assert.equal(Object.keys(INITIAL_ROUTES).length, 10);
+
+  for (let i = 1; i <= 10; i++) {
+    const id = `BUS_${String(i).padStart(2, '0')}`;
+    const bus = INITIAL_BUSES.find((b) => b.id === id);
+    assert.ok(bus, `Missing ${id}`);
+    const route = INITIAL_ROUTES[id];
+    assert.ok(route, `Missing route for ${id}`);
+    const lastStop = route.stops[route.stops.length - 1];
+    assert.equal(lastStop.name, 'JAIN College Campus');
+    assert.equal(lastStop.coordinatesStatus, 'verified');
+    assert.equal(lastStop.latitude, JCE_CAMPUS_COORDS.latitude);
+    assert.equal(lastStop.longitude, JCE_CAMPUS_COORDS.longitude);
+  }
+});
+
+test('calculateDistanceMeters and formatDistance compute realistic Belagavi distances', () => {
+  const zeroDist = calculateDistanceMeters(JCE_CAMPUS_COORDS, JCE_CAMPUS_COORDS);
+  assert.equal(zeroDist, 0);
+
+  // ~1.1 km north
+  const nearby = {
+    latitude: JCE_CAMPUS_COORDS.latitude + 0.01,
+    longitude: JCE_CAMPUS_COORDS.longitude,
+  };
+  const meters = calculateDistanceMeters(JCE_CAMPUS_COORDS, nearby);
+  assert.ok(meters > 1050 && meters < 1150, `Unexpected meters: ${meters}`);
+  assert.equal(formatDistance(450), '450 m');
+  assert.equal(formatDistance(1460), '1.5 km');
+});
+
+test('getCalculatedBusStatus evaluates live, stale, and offline thresholds accurately', () => {
+  const now = 1_700_000_000_000;
+  const base = {
+    latitude: 15.796169,
+    longitude: 74.473989,
+    status: 'live',
+    active: true,
+  };
+
+  assert.equal(
+    getCalculatedBusStatus({ ...base, timestamp: now - 10_000 }, now),
+    'live'
+  );
+  assert.equal(
+    getCalculatedBusStatus({ ...base, timestamp: now - 45_000 }, now),
+    'stale'
+  );
+  assert.equal(
+    getCalculatedBusStatus({ ...base, timestamp: now - 130_000 }, now),
+    'offline'
+  );
+  assert.equal(
+    getCalculatedBusStatus({ ...base, status: 'offline', timestamp: now - 1000 }, now),
+    'offline'
+  );
+});
+
+test('sortBusesByPriority orders LIVE -> DELAYED -> OFFLINE then numeric ID', () => {
+  const now = 1_700_000_000_000;
+  const buses = [
+    { busId: 'BUS_10', latitude: 15.79, longitude: 74.47, accuracy: 10, speed: 0, heading: 0, timestamp: now - 200_000, status: 'live', active: true },
+    { busId: 'BUS_03', latitude: 15.79, longitude: 74.47, accuracy: 10, speed: 20, heading: 0, timestamp: now - 5_000, status: 'live', active: true },
+    { busId: 'BUS_02', latitude: 15.79, longitude: 74.47, accuracy: 10, speed: 15, heading: 0, timestamp: now - 50_000, status: 'live', active: true },
+    { busId: 'BUS_01', latitude: 15.79, longitude: 74.47, accuracy: 10, speed: 30, heading: 0, timestamp: now - 2_000, status: 'live', active: true },
+  ];
+
+  const sorted = sortBusesByPriority(buses, now);
+  assert.deepEqual(
+    sorted.map((b) => b.busId),
+    ['BUS_01', 'BUS_03', 'BUS_02', 'BUS_10']
+  );
+});
+
+test('filterBusesByQuery matches bus ID, route name, or stop name', () => {
+  const buses = INITIAL_BUSES.map((b) => ({
+    busId: b.id,
+    name: b.name,
+    route: b.route,
+    latitude: null,
+    longitude: null,
+    accuracy: null,
+    speed: null,
+    heading: null,
+    timestamp: null,
+    status: 'offline',
+  }));
+
+  const peeranwadi = filterBusesByQuery(buses, 'Peeranwadi', INITIAL_ROUTES);
+  assert.equal(peeranwadi.length, 10);
+
+  const vadagaon = filterBusesByQuery(buses, 'Gogte College', INITIAL_ROUTES);
+  assert.deepEqual(vadagaon.map((b) => b.busId), ['BUS_05']);
+});
+
+test('evaluateGpsTransmission enforces accuracy gate, 3s throttle, movement, and heartbeat', () => {
+  const baseFix = {
+    latitude: 15.796169,
+    longitude: 74.473989,
+    accuracy: 12,
+    speed: 10,
+    heading: 90,
+    timestamp: 100_000,
+  };
+
+  // Poor accuracy blocked in production mode
+  const badAcc = evaluateGpsTransmission(
+    { ...baseFix, accuracy: 150 },
+    { lastTransmitTime: 0, lastPosition: null, transmitCount: 0, indoorTestMode: false }
+  );
+  assert.equal(badAcc.shouldTransmit, false);
+  assert.equal(badAcc.reason, 'ACCURACY_EXCEEDED');
+
+  // Same accuracy allowed in indoor test mode
+  const testAcc = evaluateGpsTransmission(
+    { ...baseFix, accuracy: 150 },
+    { lastTransmitTime: 0, lastPosition: null, transmitCount: 0, indoorTestMode: true }
+  );
+  assert.equal(testAcc.shouldTransmit, true);
+  assert.equal(testAcc.reason, 'INITIAL_FIX');
+
+  // Throttled within 3000ms
+  const throttled = evaluateGpsTransmission(
+    { ...baseFix, timestamp: 102_000 },
+    { lastTransmitTime: 100_000, lastPosition: baseFix, transmitCount: 1, indoorTestMode: false }
+  );
+  assert.equal(throttled.shouldTransmit, false);
+  assert.equal(throttled.reason, 'THROTTLED_INTERVAL');
+
+  // Heartbeat after 10s even when stationary
+  const heartbeat = evaluateGpsTransmission(
+    { ...baseFix, timestamp: 111_000 },
+    { lastTransmitTime: 100_000, lastPosition: baseFix, transmitCount: 1, indoorTestMode: false }
+  );
+  assert.equal(heartbeat.shouldTransmit, true);
+  assert.equal(heartbeat.reason, 'HEARTBEAT');
+});
+
+test('OfflineGpsQueue persists points, computes path distance, and clears only after upload', async () => {
+  const storage = new MemoryQueueStorage();
+  const queue = new OfflineGpsQueue(storage);
+
+  await queue.enqueue({
+    id: '1',
+    busId: 'BUS_01',
+    tripId: 'trip_1',
+    driverUid: 'uid1',
+    driverEmail: 'driver01@jce.ac.in',
+    latitude: 15.796169,
+    longitude: 74.473989,
+    accuracy: 8,
+    speedKmh: 28,
+    heading: 180,
+    timestamp: 1000,
+    indoorTest: false,
+  });
+  await queue.enqueue({
+    id: '2',
+    busId: 'BUS_01',
+    tripId: 'trip_1',
+    driverUid: 'uid1',
+    driverEmail: 'driver01@jce.ac.in',
+    latitude: 15.798169,
+    longitude: 74.473989,
+    accuracy: 10,
+    speedKmh: 42,
+    heading: 180,
+    timestamp: 4000,
+    indoorTest: false,
+  });
+
+  assert.equal(await queue.count(), 2);
+
+  // Simulate failed upload -> queue must stay intact
+  await assert.rejects(
+    queue.flush(async () => {
+      throw new Error('Offline');
+    })
+  );
+  assert.equal(await queue.count(), 2);
+
+  // Successful upload -> flushes summary & clears queue
+  const summary = await queue.flush(async (s) => {
+    assert.equal(s.flushedCount, 2);
+    assert.equal(s.maxSpeedKmh, 42);
+    assert.equal(s.latestPoint?.id, '2');
+    assert.ok(s.distanceKmAdded > 0.2);
+  });
+
+  assert.equal(summary.flushedCount, 2);
+  assert.equal(await queue.count(), 0);
+});
+
+test('buildCsvReport escapes commas, quotes, and newlines properly', () => {
+  const csv = buildCsvReport(
+    [
+      { key: 'busId', label: 'Bus ID' },
+      { key: 'notes', label: 'Notes' },
+    ],
+    [{ busId: 'BUS_01', notes: 'Stop "A", Belagavi' }]
+  );
+  assert.equal(csv, 'Bus ID,Notes\r\nBUS_01,"Stop ""A"", Belagavi"');
+});
+
+test('helpers formatRelativeTime, speedMsToKmh, calculatePathDistanceKm, buildBusTelemetryUpdate', () => {
+  assert.equal(speedMsToKmh(10), 36);
+  assert.equal(speedMsToKmh(null), 0);
+  assert.equal(formatRelativeTime(100_000, 102_000), 'Just now');
+  assert.equal(formatRelativeTime(100_000, 125_000), '25s ago');
+  assert.equal(calculatePathDistanceKm([JCE_CAMPUS_COORDS]), 0);
+
+  const payload = buildBusTelemetryUpdate({
+    busId: 'BUS_01',
+    fix: {
+      latitude: 15.7961694,
+      longitude: 74.4739894,
+      accuracy: 9.6,
+      speed: 10,
+      heading: 45.2,
+      timestamp: 123456,
+    },
+    driverUid: 'uid123',
+    driverEmail: 'driver01@jce.ac.in',
+    indoorTest: false,
+  });
+  assert.equal(payload.speed, 36);
+  assert.equal(payload.accuracy, 10);
+  assert.equal(payload.heading, 45);
+  assert.equal(payload.status, 'live');
+});

@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  JCE_CAMPUS_COORDS,
+  MemoryQueueStorage,
+  OfflineGpsQueue,
+} from '@jce/common-services';
+import {
+  createInitialTelemetrySnapshot,
+  DriverSessionState,
+  DriverTransportAdapter,
+  flushQueuedPoints,
+  processIncomingGpsFix,
+} from '../src/services/gpsEngine';
+
+const sampleSession: DriverSessionState = {
+  isTracking: true,
+  tripId: 'trip_abc',
+  tripStartTime: 1_700_000_000_000,
+  busId: 'BUS_01',
+  routeName: 'Mahantesh Nagar',
+  driverUid: 'driver_uid_1',
+  driverEmail: 'driver01@jce.ac.in',
+  indoorTestMode: false,
+};
+
+test('processIncomingGpsFix transmits live fix when online and updates trip stats', async () => {
+  const queue = new OfflineGpsQueue(new MemoryQueueStorage());
+  const published: unknown[] = [];
+  const tripUpdates: unknown[] = [];
+
+  const transport: DriverTransportAdapter = {
+    publishLiveFix: async (_busId, payload) => {
+      published.push(payload);
+    },
+    incrementTrip: async (params) => {
+      tripUpdates.push(params);
+    },
+  };
+
+  const snap = await processIncomingGpsFix({
+    fix: {
+      latitude: JCE_CAMPUS_COORDS.latitude,
+      longitude: JCE_CAMPUS_COORDS.longitude,
+      accuracy: 9,
+      speed: 10,
+      heading: 90,
+      timestamp: 100_000,
+    },
+    session: sampleSession,
+    snapshot: createInitialTelemetrySnapshot(),
+    isOnline: true,
+    queue,
+    transport,
+  });
+
+  assert.equal(snap.transmissionState, 'TRANSMITTING');
+  assert.equal(snap.transmitCount, 1);
+  assert.equal(snap.queuedCount, 0);
+  assert.equal(published.length, 1);
+  assert.equal(tripUpdates.length, 1);
+});
+
+test('processIncomingGpsFix queues points offline and auto-flushes when back online', async () => {
+  const queue = new OfflineGpsQueue(new MemoryQueueStorage());
+  const published: Array<{ isOfflineSync: boolean; timestamp: number }> = [];
+  const tripUpdates: Array<{ pointsAdded: number; offlineSyncedAdded?: number }> = [];
+
+  const transport: DriverTransportAdapter = {
+    publishLiveFix: async (_busId, payload) => {
+      published.push({
+        isOfflineSync: payload.isOfflineSync,
+        timestamp: payload.timestamp,
+      });
+    },
+    incrementTrip: async (params) => {
+      tripUpdates.push(params);
+    },
+  };
+
+  // Offline fix 1
+  let snap = await processIncomingGpsFix({
+    fix: {
+      latitude: JCE_CAMPUS_COORDS.latitude,
+      longitude: JCE_CAMPUS_COORDS.longitude,
+      accuracy: 10,
+      speed: 8,
+      heading: 100,
+      timestamp: 100_000,
+    },
+    session: sampleSession,
+    snapshot: createInitialTelemetrySnapshot(),
+    isOnline: false,
+    queue,
+    transport,
+  });
+
+  assert.equal(snap.transmissionState, 'QUEUED_OFFLINE');
+  assert.equal(snap.queuedCount, 1);
+
+  // Offline fix 2 (5 seconds later, moved north)
+  snap = await processIncomingGpsFix({
+    fix: {
+      latitude: JCE_CAMPUS_COORDS.latitude + 0.002,
+      longitude: JCE_CAMPUS_COORDS.longitude,
+      accuracy: 10,
+      speed: 12,
+      heading: 100,
+      timestamp: 105_000,
+    },
+    session: sampleSession,
+    snapshot: snap,
+    isOnline: false,
+    queue,
+    transport,
+  });
+
+  assert.equal(snap.queuedCount, 2);
+  assert.equal(published.length, 0);
+
+  // Network returns on fix 3 -> flushes 2 queued points + sends fix 3
+  snap = await processIncomingGpsFix({
+    fix: {
+      latitude: JCE_CAMPUS_COORDS.latitude + 0.004,
+      longitude: JCE_CAMPUS_COORDS.longitude,
+      accuracy: 10,
+      speed: 11,
+      heading: 100,
+      timestamp: 110_000,
+    },
+    session: sampleSession,
+    snapshot: snap,
+    isOnline: true,
+    queue,
+    transport,
+  });
+
+  assert.equal(snap.transmissionState, 'TRANSMITTING');
+  assert.equal(snap.queuedCount, 0);
+  assert.equal(snap.transmitCount, 3);
+  assert.equal(published.length, 2);
+  assert.equal(published[0].isOfflineSync, true);
+  assert.equal(published[1].isOfflineSync, false);
+  assert.equal(tripUpdates[0].offlineSyncedAdded, 2);
+});
+
+test('processIncomingGpsFix falls back to offline queue if Firebase write throws', async () => {
+  const queue = new OfflineGpsQueue(new MemoryQueueStorage());
+  let shouldFail = true;
+
+  const transport: DriverTransportAdapter = {
+    publishLiveFix: async () => {
+      if (shouldFail) throw new Error('Network timeout');
+    },
+    incrementTrip: async () => {},
+  };
+
+  const snap = await processIncomingGpsFix({
+    fix: {
+      latitude: JCE_CAMPUS_COORDS.latitude,
+      longitude: JCE_CAMPUS_COORDS.longitude,
+      accuracy: 8,
+      speed: 5,
+      heading: 0,
+      timestamp: 100_000,
+    },
+    session: sampleSession,
+    snapshot: createInitialTelemetrySnapshot(),
+    isOnline: true,
+    queue,
+    transport,
+  });
+
+  assert.equal(snap.transmissionState, 'QUEUED_OFFLINE');
+  assert.equal(snap.queuedCount, 1);
+
+  shouldFail = false;
+  const flushed = await flushQueuedPoints({
+    queue,
+    transport,
+    session: sampleSession,
+  });
+  assert.equal(flushed.flushedCount, 1);
+  assert.equal(await queue.count(), 0);
+});

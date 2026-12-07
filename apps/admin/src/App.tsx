@@ -1,0 +1,216 @@
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { User } from 'firebase/auth';
+import { AdminProfile } from '@jce/common-services';
+import {
+  AdminVerificationResult,
+  initFirebaseAuthForReactNative,
+  subscribeToAuthState,
+  verifyAdminAccess,
+} from '@jce/firebase';
+import {
+  BrandedSplashOverlay,
+  BrandHeader,
+  JCE_COLORS,
+  LoadingState,
+} from '@jce/shared-ui';
+import { useAdminDashboardData } from './hooks/useAdminDashboardData';
+import { AdminAuthScreen } from './screens/AdminAuthScreen';
+import { FleetMapScreen } from './screens/FleetMapScreen';
+import { FleetRoutesScreen } from './screens/FleetRoutesScreen';
+import { OverviewScreen } from './screens/OverviewScreen';
+import { PeopleScreen } from './screens/PeopleScreen';
+import { SystemLogsScreen } from './screens/SystemLogsScreen';
+
+type AdminTab = 'overview' | 'map' | 'fleet' | 'people' | 'system';
+
+const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const data = useAdminDashboardData(admin);
+
+  return (
+    <View style={styles.appContainer}>
+      <BrandHeader
+        title="JCE FLEET ADMIN"
+        subtitle="SUPER ADMIN CONTROL CENTER"
+        isConnected={data.isConnected}
+      />
+
+      <View style={styles.body}>
+        {data.loading ? (
+          <LoadingState message="Loading live fleet & records..." />
+        ) : activeTab === 'overview' ? (
+          <OverviewScreen
+            buses={data.buses}
+            drivers={data.drivers}
+            students={data.students}
+            dailyAnalytics={data.dailyAnalytics}
+            selectedDateKey={data.selectedDateKey}
+            systemConfig={data.systemConfig}
+            nowMs={data.nowMs}
+            onNavigateTab={setActiveTab}
+          />
+        ) : activeTab === 'map' ? (
+          <FleetMapScreen
+            buses={data.buses}
+            systemConfig={data.systemConfig}
+            nowMs={data.nowMs}
+          />
+        ) : activeTab === 'fleet' ? (
+          <FleetRoutesScreen
+            buses={data.buses}
+            routesMap={data.routesMap}
+            onLogAction={data.logAction}
+          />
+        ) : activeTab === 'people' ? (
+          <PeopleScreen
+            buses={data.buses}
+            drivers={data.drivers}
+            students={data.students}
+            onLogAction={data.logAction}
+          />
+        ) : (
+          <SystemLogsScreen
+            buses={data.buses}
+            drivers={data.drivers}
+            students={data.students}
+            recentTrips={data.recentTrips}
+            dailyAnalytics={data.dailyAnalytics}
+            weeklyAnalytics={data.weeklyAnalytics}
+            auditLogs={data.auditLogs}
+            systemConfig={data.systemConfig}
+            selectedTripBusId={data.selectedTripBusId}
+            onSelectTripBusId={data.setSelectedTripBusId}
+            onRefreshTrips={() => data.refreshAnalyticsAndTrips()}
+            onUpdateSystemLocal={data.setSystemConfig}
+            onLogAction={data.logAction}
+          />
+        )}
+      </View>
+
+      <View style={styles.tabBar}>
+        {(
+          [
+            { id: 'overview', label: 'HOME' },
+            { id: 'map', label: 'MAP' },
+            { id: 'fleet', label: 'FLEET' },
+            { id: 'people', label: 'USERS' },
+            { id: 'system', label: 'SYSTEM' },
+          ] as const
+        ).map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <TouchableOpacity
+              key={tab.id}
+              onPress={() => setActiveTab(tab.id)}
+              style={[styles.tabItem, active && styles.tabItemActive]}
+            >
+              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+};
+
+export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [adminCheck, setAdminCheck] = useState<AdminVerificationResult | null>(
+    null
+  );
+
+  useEffect(() => {
+    initFirebaseAuthForReactNative(AsyncStorage);
+    const unsub = subscribeToAuthState(async (currentUser) => {
+      setUser(currentUser);
+      if (currentUser) {
+        const res = await verifyAdminAccess(currentUser.uid);
+        setAdminCheck(res);
+      } else {
+        setAdminCheck(null);
+      }
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
+        <StatusBar style="dark" />
+
+        {!authReady ? (
+          <LoadingState message="Verifying Super Admin authorization..." />
+        ) : !user ? (
+          <AdminAuthScreen />
+        ) : !adminCheck?.isAuthorized || !adminCheck.profile ? (
+          <AdminAuthScreen
+            unauthorizedMessage={
+              adminCheck?.errorMessage || 'Unauthorized account.'
+            }
+            signedInUid={user.uid}
+            signedInEmail={user.email}
+          />
+        ) : (
+          <AdminDashboardShell admin={adminCheck.profile} />
+        )}
+
+        {showSplash ? (
+          <BrandedSplashOverlay
+            subtitle="SUPER ADMIN • CONTROL CENTER"
+            onFinish={() => setShowSplash(false)}
+          />
+        ) : null}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeRoot: {
+    flex: 1,
+    backgroundColor: JCE_COLORS.white,
+  },
+  appContainer: {
+    flex: 1,
+    backgroundColor: JCE_COLORS.bgPage,
+  },
+  body: {
+    flex: 1,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: JCE_COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: JCE_COLORS.borderLight,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+  },
+  tabItem: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+  },
+  tabItemActive: {
+    backgroundColor: JCE_COLORS.navy,
+  },
+  tabLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    color: JCE_COLORS.textMuted,
+  },
+  tabLabelActive: {
+    color: JCE_COLORS.gold,
+  },
+});

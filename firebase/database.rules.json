@@ -1,0 +1,82 @@
+{
+  "rules": {
+    "buses": {
+      ".read": true,
+      ".indexOn": ["status", "timestamp"],
+      "$busId": {
+        ".write": "auth != null && ((root.child('admins').child(auth.uid).child('active').val() === true) || (root.child('drivers').child(auth.uid).child('active').val() !== false && root.child('drivers').child(auth.uid).child('busId').val() === $busId))",
+        ".validate": "newData.hasChildren(['busId', 'latitude', 'longitude', 'timestamp', 'status']) && newData.child('busId').val() === $busId && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && (newData.child('status').val() === 'live' || newData.child('status').val() === 'offline') && (!newData.hasChild('speed') || newData.child('speed').val() === null || (newData.child('speed').isNumber() && newData.child('speed').val() >= 0 && newData.child('speed').val() <= 250)) && (!newData.hasChild('accuracy') || newData.child('accuracy').val() === null || (newData.child('accuracy').isNumber() && newData.child('accuracy').val() >= 0 && newData.child('accuracy').val() <= 100000)) && (!newData.hasChild('driverUid') || newData.child('driverUid').val() === auth.uid || root.child('admins').child(auth.uid).child('active').val() === true)"
+      }
+    },
+    "drivers": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).child('active').val() === true)",
+        ".write": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+        ".validate": "!newData.exists() || (newData.hasChildren(['busId', 'email']) && newData.child('busId').isString() && newData.child('busId').val().length > 0 && newData.child('busId').val().length <= 40 && newData.child('email').isString() && newData.child('email').val().length >= 3 && newData.child('email').val().length <= 150 && (!newData.hasChild('role') || newData.child('role').val() === 'driver') && (!newData.hasChild('active') || newData.child('active').isBoolean()))"
+      }
+    },
+    "students": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).child('active').val() === true)",
+        ".write": "auth != null && (root.child('admins').child(auth.uid).child('active').val() === true || (auth.uid === $uid && newData.exists() && newData.child('email').val() === auth.token.email && (!newData.hasChild('role') || newData.child('role').val() === 'student') && (!data.exists() ? (!newData.hasChild('active') || newData.child('active').val() === true) : newData.child('active').val() === data.child('active').val())))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['name', 'email']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120 && newData.child('email').isString() && newData.child('email').val().length <= 150 && (!newData.hasChild('usn') || (newData.child('usn').isString() && newData.child('usn').val().length <= 40)) && (!newData.hasChild('preferredBusId') || (newData.child('preferredBusId').isString() && newData.child('preferredBusId').val().length <= 40)) && (!newData.hasChild('role') || newData.child('role').val() === 'student') && (!newData.hasChild('active') || newData.child('active').isBoolean()))"
+      }
+    },
+    "admins": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+      ".write": false,
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "routes": {
+      ".read": true,
+      "$busId": {
+        ".write": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+        ".validate": "!newData.exists() || (newData.hasChildren(['busId', 'routeName', 'stops']) && newData.child('busId').val() === $busId && newData.child('routeName').isString() && newData.child('routeName').val().length > 0 && newData.child('routeName').val().length <= 100)"
+      }
+    },
+    "trips": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+      "$busId": {
+        ".read": "auth != null && (root.child('admins').child(auth.uid).child('active').val() === true || (root.child('drivers').child(auth.uid).child('active').val() !== false && root.child('drivers').child(auth.uid).child('busId').val() === $busId))",
+        ".indexOn": ["startTime", "driverUid"],
+        "$tripId": {
+          ".write": "auth != null && (root.child('admins').child(auth.uid).child('active').val() === true || (newData.exists() && root.child('drivers').child(auth.uid).child('active').val() !== false && root.child('drivers').child(auth.uid).child('busId').val() === $busId && newData.child('driverUid').val() === auth.uid && newData.child('busId').val() === $busId))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['tripId', 'busId', 'driverUid', 'startTime', 'status']) && newData.child('busId').val() === $busId && (newData.child('status').val() === 'active' || newData.child('status').val() === 'completed') && (!newData.hasChild('distanceKm') || (newData.child('distanceKm').isNumber() && newData.child('distanceKm').val() >= 0 && newData.child('distanceKm').val() <= 1000)) && (!newData.hasChild('maxSpeedKmh') || (newData.child('maxSpeedKmh').isNumber() && newData.child('maxSpeedKmh').val() >= 0 && newData.child('maxSpeedKmh').val() <= 250)))"
+        }
+      }
+    },
+    "analytics": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+      "daily": {
+        "$date": {
+          "$busId": {
+            ".write": "auth != null && (root.child('admins').child(auth.uid).child('active').val() === true || (newData.exists() && root.child('drivers').child(auth.uid).child('active').val() !== false && root.child('drivers').child(auth.uid).child('busId').val() === $busId))",
+            ".validate": "!newData.exists() || (newData.hasChildren(['date', 'busId', 'tripCount']) && newData.child('date').val() === $date && newData.child('busId').val() === $busId && newData.child('tripCount').isNumber() && newData.child('tripCount').val() >= 0 && newData.child('tripCount').val() <= 500 && (!newData.hasChild('totalDistanceKm') || (newData.child('totalDistanceKm').isNumber() && newData.child('totalDistanceKm').val() >= 0 && newData.child('totalDistanceKm').val() <= 5000)))"
+          }
+        }
+      }
+    },
+    "auditLogs": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+      ".indexOn": ["timestamp", "actorUid"],
+      "$logId": {
+        ".write": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true && !data.exists() && newData.exists() && newData.hasChildren(['actorUid', 'action', 'timestamp']) && newData.child('actorUid').val() === auth.uid",
+        ".validate": "newData.child('action').isString() && newData.child('action').val().length > 0 && newData.child('action').val().length <= 80 && newData.child('timestamp').isNumber()"
+      }
+    },
+    "system": {
+      ".read": true,
+      ".write": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+      ".validate": "newData.hasChildren(['appName', 'version', 'lastUpdated'])"
+    },
+    "$other": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

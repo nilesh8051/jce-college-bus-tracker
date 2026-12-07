@@ -32,3 +32,23 @@ yarn-error.log*
 .gemini/
 .agents/
 scratch/
+
+# Local PWA safety backup
+backup/
+
+# Expo & React Native native build artifacts
+.expo/
+.expo-shared/
+android/app/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+coverage/
+dist-test/
+builds/
+apps/*/android/

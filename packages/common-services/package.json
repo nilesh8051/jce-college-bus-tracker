@@ -1,0 +1,20 @@
+{
+  "name": "@jce/common-services",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/index.js",
+  "react-native": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/tests/common-services.test.js"
+  }
+}
