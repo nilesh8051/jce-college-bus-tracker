@@ -112,12 +112,63 @@ export function subscribeToAllStudents(
   );
 }
 
+export function subscribeToStudentProfile(
+  uid: string,
+  onData: (profile: StudentProfile | null) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const db = getFirebaseDb();
+  return onValue(
+    ref(db, `students/${uid}`),
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData(null);
+        return;
+      }
+      const val = snapshot.val() as Partial<StudentProfile>;
+      onData({
+        uid,
+        name: val.name || 'JCE Student',
+        email: val.email || '',
+        usn: val.usn,
+        phone: val.phone,
+        preferredBusId: val.preferredBusId,
+        preferredStop: val.preferredStop,
+        role: 'student',
+        active: val.active !== false,
+        createdAt: val.createdAt || 0,
+        updatedAt: val.updatedAt,
+      });
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
 export async function setStudentActiveStatus(
   uid: string,
-  active: boolean
+  active: boolean,
+  fallback?: { name?: string; email?: string }
 ): Promise<void> {
   const db = getFirebaseDb();
-  await update(ref(db, `students/${uid}`), {
+  const targetRef = ref(db, `students/${uid}`);
+  const snap = await get(targetRef);
+  const existing = (snap.exists() ? snap.val() : {}) as Partial<StudentProfile>;
+
+  const safeName =
+    existing.name && String(existing.name).trim().length > 0
+      ? String(existing.name).trim()
+      : fallback?.name?.trim() || 'JCE Student';
+  const safeEmail =
+    existing.email && String(existing.email).trim().length > 0
+      ? String(existing.email).trim()
+      : fallback?.email?.trim() || 'student@jce.ac.in';
+
+  await update(targetRef, {
+    name: safeName,
+    email: safeEmail,
+    role: 'student',
     active,
     updatedAt: Date.now(),
   });

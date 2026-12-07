@@ -1,4 +1,5 @@
 export * from './theme';
+export * from './hooks/useSmoothAnimatedBuses';
 export * from './components/StatusChip';
 export * from './components/BrandHeader';
 export * from './components/MetricCard';

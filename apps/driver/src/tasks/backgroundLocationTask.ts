@@ -18,6 +18,7 @@ type TaskPayload = {
 };
 
 const listeners = new Set<() => void>();
+let processingChain: Promise<void> = Promise.resolve();
 
 export function subscribeTelemetrySnapshotChanges(cb: () => void): () => void {
   listeners.add(cb);
@@ -36,6 +37,60 @@ function notifySnapshotUpdated() {
   });
 }
 
+/**
+ * Serializes GPS location batches from both the Android Foreground Service
+ * TaskManager and the active foreground watchPositionAsync listener.
+ */
+export function enqueueDriverLocations(
+  locations: Location.LocationObject[]
+): Promise<void> {
+  if (!locations || locations.length === 0) {
+    return Promise.resolve();
+  }
+
+  processingChain = processingChain
+    .then(async () => {
+      const session = await loadDriverSession();
+      if (!session || !session.isTracking) return;
+
+      const net = await NetInfo.fetch();
+      const isOnline = Boolean(
+        net.isConnected && net.isInternetReachable !== false
+      );
+
+      let snapshot = await loadTelemetrySnapshot();
+
+      for (const loc of locations) {
+        const rawTs = loc.timestamp || Date.now();
+        // Ensure strictly monotonic timestamp if foreground + background deliver same epoch
+        const fixTs = Math.max(rawTs, snapshot.lastFixTime + 1);
+        snapshot = await processIncomingGpsFix({
+          fix: {
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude,
+            accuracy: loc.coords.accuracy ?? 999,
+            speed: loc.coords.speed ?? 0,
+            heading: loc.coords.heading ?? null,
+            timestamp: fixTs,
+          },
+          session,
+          snapshot,
+          isOnline,
+          queue: driverOfflineQueue,
+          transport: firebaseTransportAdapter,
+        });
+      }
+
+      await saveTelemetrySnapshot(snapshot);
+      notifySnapshotUpdated();
+    })
+    .catch((err) => {
+      console.warn('[DRIVER GPS ENGINE] Serialized pipeline error:', err);
+    });
+
+  return processingChain;
+}
+
 // Registered at module top-level so Android Headless JS executes it even when screen is locked
 TaskManager.defineTask(
   DRIVER_BACKGROUND_LOCATION_TASK,
@@ -49,33 +104,6 @@ TaskManager.defineTask(
     const locations = payload?.locations;
     if (!locations || locations.length === 0) return;
 
-    const session = await loadDriverSession();
-    if (!session || !session.isTracking) return;
-
-    const net = await NetInfo.fetch();
-    const isOnline = Boolean(net.isConnected && net.isInternetReachable !== false);
-
-    let snapshot = await loadTelemetrySnapshot();
-
-    for (const loc of locations) {
-      snapshot = await processIncomingGpsFix({
-        fix: {
-          latitude: loc.coords.latitude,
-          longitude: loc.coords.longitude,
-          accuracy: loc.coords.accuracy ?? 999,
-          speed: loc.coords.speed ?? 0,
-          heading: loc.coords.heading ?? null,
-          timestamp: loc.timestamp || Date.now(),
-        },
-        session,
-        snapshot,
-        isOnline,
-        queue: driverOfflineQueue,
-        transport: firebaseTransportAdapter,
-      });
-    }
-
-    await saveTelemetrySnapshot(snapshot);
-    notifySnapshotUpdated();
+    await enqueueDriverLocations(locations);
   }
 );

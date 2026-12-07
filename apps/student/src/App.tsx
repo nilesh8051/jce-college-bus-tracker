@@ -8,15 +8,20 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
 import { StudentProfile } from '@jce/common-services';
 import {
-  fetchStudentProfile,
   initFirebaseAuthForReactNative,
+  signOutUser,
   subscribeToAuthState,
+  subscribeToStudentProfile,
 } from '@jce/firebase';
 import {
   AppErrorBoundary,
   BrandedSplashOverlay,
   BrandHeader,
+  ErrorBanner,
   JCE_COLORS,
+  JCE_RADII,
+  JCE_SPACING,
+  JceButton,
   LoadingState,
 } from '@jce/shared-ui';
 import { StudentAuthScreen } from './components/StudentAuthScreen';
@@ -59,34 +64,52 @@ export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
-    const unsub = subscribeToAuthState(async (user) => {
+
+    let unsubProfile: (() => void) | null = null;
+    const unsubAuth = subscribeToAuthState((user) => {
+      if (unsubProfile) {
+        unsubProfile();
+        unsubProfile = null;
+      }
+
       setAuthUser(user);
       if (user) {
         setIsGuest(false);
-        try {
-          const profile = await fetchStudentProfile(user.uid);
-          setStudentProfile(profile);
-          if (profile?.preferredBusId) {
-            setSelectedBusId(profile.preferredBusId);
-            setAlertPrefs((prev) => ({
-              ...prev,
-              busId: profile.preferredBusId || 'BUS_01',
-            }));
+        unsubProfile = subscribeToStudentProfile(
+          user.uid,
+          (profile) => {
+            setStudentProfile(profile);
+            if (profile?.preferredBusId) {
+              setSelectedBusId(profile.preferredBusId);
+              setAlertPrefs((prev) => ({
+                ...prev,
+                busId: profile.preferredBusId || 'BUS_01',
+              }));
+            }
+            setAuthReady(true);
+          },
+          () => {
+            setStudentProfile(null);
+            setAuthReady(true);
           }
-        } catch {
-          setStudentProfile(null);
-        }
+        );
       } else {
         setStudentProfile(null);
+        setAuthReady(true);
       }
-      setAuthReady(true);
     });
-    return unsub;
+
+    return () => {
+      if (unsubProfile) unsubProfile();
+      unsubAuth();
+    };
   }, []);
 
   const canAccessTracker = Boolean(authUser || isGuest);
   const studentLoc = useStudentLocation(canAccessTracker);
   const transit = useStudentTransitData(studentLoc.coords, alertPrefs);
+  const isMaintenance = Boolean(transit.systemConfig.maintenanceMode);
+  const isSuspended = Boolean(authUser && studentProfile && studentProfile.active === false);
 
   const handleSelectBusAndOpenMap = (busId: string) => {
     setSelectedBusId(busId);
@@ -101,6 +124,45 @@ export default function App() {
 
         {!authReady ? (
           <LoadingState message="Connecting to JCE Transit..." />
+        ) : isMaintenance ? (
+          <View style={styles.lockScreen}>
+            <View style={styles.lockCard}>
+              <Text style={styles.lockBadge}>SCHEDULED MAINTENANCE</Text>
+              <Text style={styles.lockTitle}>
+                JCE Bus Tracker Under Maintenance
+              </Text>
+              <Text style={styles.lockBody}>
+                Live bus tracking is temporarily paused by JCE Transport
+                Administration. Access will resume automatically once
+                maintenance is complete.
+              </Text>
+              {transit.systemConfig.announcement ? (
+                <ErrorBanner
+                  message={transit.systemConfig.announcement}
+                  tone="warning"
+                />
+              ) : null}
+            </View>
+          </View>
+        ) : isSuspended ? (
+          <View style={styles.lockScreen}>
+            <View style={styles.lockCard}>
+              <Text style={[styles.lockBadge, styles.lockBadgeDanger]}>
+                ACCOUNT SUSPENDED
+              </Text>
+              <Text style={styles.lockTitle}>Student Access Disabled</Text>
+              <Text style={styles.lockBody}>
+                Your account ({studentProfile?.email || authUser?.email}) has
+                been temporarily suspended by JCE Transport Admin. Please
+                contact the transport office to reactivate it.
+              </Text>
+              <JceButton
+                title="Sign Out"
+                onPress={() => signOutUser()}
+                variant="danger"
+              />
+            </View>
+          </View>
         ) : !canAccessTracker ? (
           <StudentAuthScreen
             allowGuest={transit.systemConfig.allowGuestStudentTracking !== false}
@@ -244,5 +306,43 @@ const styles = StyleSheet.create({
   },
   tabLabelActive: {
     color: JCE_COLORS.blue,
+  },
+  lockScreen: {
+    flex: 1,
+    backgroundColor: JCE_COLORS.bgPage,
+    justifyContent: 'center',
+    padding: JCE_SPACING.lg,
+  },
+  lockCard: {
+    backgroundColor: JCE_COLORS.white,
+    borderRadius: JCE_RADII.xl,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderStrong,
+    padding: JCE_SPACING.xl,
+    gap: 12,
+  },
+  lockBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: JCE_COLORS.staleBg,
+    color: JCE_COLORS.staleText,
+    fontSize: 11,
+    fontWeight: '800',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: JCE_RADII.full,
+  },
+  lockBadgeDanger: {
+    backgroundColor: JCE_COLORS.dangerBg,
+    color: JCE_COLORS.dangerText,
+  },
+  lockTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
+  lockBody: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: JCE_COLORS.textSecondary,
   },
 });

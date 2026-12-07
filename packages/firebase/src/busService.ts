@@ -31,19 +31,21 @@ export function buildDefaultBusMap(): Record<string, BusTelemetry> {
 }
 
 /**
- * Merges live RTDB /buses snapshot with authoritative fallback fleet defaults.
- * Avoids throwing away BUS_01..BUS_10 entries if some buses have never transmitted.
+ * Merges live RTDB /buses snapshot with fleet defaults for buses present in RTDB.
+ * Only falls back to all 10 defaults when /buses does not exist yet (null),
+ * so removing a bus in Admin actually removes it across all apps.
  */
 export function mergeBusesSnapshot(
   rawData: Record<string, Partial<BusTelemetry>> | null
 ): Record<string, BusTelemetry> {
-  const merged = buildDefaultBusMap();
-  if (!rawData) return merged;
+  const defaults = buildDefaultBusMap();
+  if (!rawData) return defaults;
 
+  const merged: Record<string, BusTelemetry> = {};
   Object.keys(rawData).forEach((busId) => {
     const incoming = rawData[busId];
     if (!incoming) return;
-    const base = merged[busId] || {
+    const base = defaults[busId] || {
       busId,
       name: incoming.name || busId.replace('_', ' '),
       route: incoming.route || 'Assigned Route',

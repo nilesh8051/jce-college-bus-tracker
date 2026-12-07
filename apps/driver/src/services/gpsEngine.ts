@@ -8,6 +8,7 @@ import {
   OfflineGpsQueue,
   QueuedGpsPoint,
   speedMsToKmh,
+  stabilizeGpsFix,
 } from '@jce/common-services';
 
 export interface DriverSessionState {
@@ -131,18 +132,26 @@ export async function processIncomingGpsFix(params: {
 }): Promise<DriverTelemetrySnapshot> {
   const { fix, session, snapshot, isOnline, queue, transport } = params;
 
-  const speedKmh = speedMsToKmh(fix.speed);
+  const stabilized = stabilizeGpsFix(fix, {
+    lastPosition: snapshot.lastPosition,
+    lastAccuracy: snapshot.lastAccuracy,
+    lastHeading: snapshot.lastHeading,
+  });
+
+  const speedKmh = speedMsToKmh(stabilized.speed);
   const next: DriverTelemetrySnapshot = {
     ...snapshot,
-    lastFixTime: fix.timestamp,
-    lastLatitude: fix.latitude,
-    lastLongitude: fix.longitude,
-    lastAccuracy: Math.round(fix.accuracy),
+    lastFixTime: stabilized.timestamp,
+    lastLatitude: stabilized.latitude,
+    lastLongitude: stabilized.longitude,
+    lastAccuracy: Math.round(stabilized.accuracy),
     lastSpeedKmh: speedKmh,
     lastHeading:
-      fix.heading !== null && !Number.isNaN(fix.heading)
-        ? Math.round(fix.heading)
-        : null,
+      stabilized.heading !== null &&
+      stabilized.heading !== undefined &&
+      !Number.isNaN(stabilized.heading)
+        ? Math.round(stabilized.heading)
+        : snapshot.lastHeading,
     maxTripSpeedKmh: Math.max(snapshot.maxTripSpeedKmh, speedKmh),
   };
 
@@ -167,8 +176,8 @@ export async function processIncomingGpsFix(params: {
   let stepDistanceKm = 0;
   if (snapshot.lastPosition) {
     const stepMeters = calculateDistanceMeters(snapshot.lastPosition, {
-      latitude: fix.latitude,
-      longitude: fix.longitude,
+      latitude: stabilized.latitude,
+      longitude: stabilized.longitude,
     });
     if (stepMeters > 0 && stepMeters < 2000) {
       stepDistanceKm = Number((stepMeters / 1000).toFixed(4));
@@ -176,17 +185,17 @@ export async function processIncomingGpsFix(params: {
   }
 
   const queuedPoint: QueuedGpsPoint = {
-    id: `${fix.timestamp}_${Math.random().toString(36).slice(2, 8)}`,
+    id: `${stabilized.timestamp}_${Math.random().toString(36).slice(2, 8)}`,
     busId: session.busId,
     tripId: session.tripId || 'unknown',
     driverUid: session.driverUid,
     driverEmail: session.driverEmail,
-    latitude: Number(fix.latitude.toFixed(6)),
-    longitude: Number(fix.longitude.toFixed(6)),
-    accuracy: Math.round(fix.accuracy),
+    latitude: Number(stabilized.latitude.toFixed(6)),
+    longitude: Number(stabilized.longitude.toFixed(6)),
+    accuracy: Math.round(stabilized.accuracy),
     speedKmh,
     heading: next.lastHeading,
-    timestamp: fix.timestamp,
+    timestamp: stabilized.timestamp,
     indoorTest: session.indoorTestMode,
   };
 
@@ -203,7 +212,7 @@ export async function processIncomingGpsFix(params: {
 
       const payload = buildBusTelemetryUpdate({
         busId: session.busId,
-        fix,
+        fix: stabilized,
         driverUid: session.driverUid,
         driverEmail: session.driverEmail,
         indoorTest: session.indoorTestMode,
@@ -223,8 +232,11 @@ export async function processIncomingGpsFix(params: {
         });
       }
 
-      next.lastTransmitTime = fix.timestamp;
-      next.lastPosition = { latitude: fix.latitude, longitude: fix.longitude };
+      next.lastTransmitTime = stabilized.timestamp;
+      next.lastPosition = {
+        latitude: stabilized.latitude,
+        longitude: stabilized.longitude,
+      };
       next.transmitCount += 1;
       next.queuedCount = await queue.count();
       next.totalTripDistanceKm = Number(
@@ -241,8 +253,11 @@ export async function processIncomingGpsFix(params: {
 
   // Offline or failed live upload: persist to offline queue
   const newQueueCount = await queue.enqueue(queuedPoint);
-  next.lastTransmitTime = fix.timestamp;
-  next.lastPosition = { latitude: fix.latitude, longitude: fix.longitude };
+  next.lastTransmitTime = stabilized.timestamp;
+  next.lastPosition = {
+    latitude: stabilized.latitude,
+    longitude: stabilized.longitude,
+  };
   next.queuedCount = newQueueCount;
   next.totalTripDistanceKm = Number(
     (next.totalTripDistanceKm + stepDistanceKm).toFixed(3)

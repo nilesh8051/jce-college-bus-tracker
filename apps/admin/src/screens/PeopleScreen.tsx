@@ -46,6 +46,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [togglingUid, setTogglingUid] = useState<string | null>(null);
 
   const [editingDriver, setEditingDriver] = useState<{
     uid: string;
@@ -231,17 +232,33 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
 
                     <TouchableOpacity
                       style={styles.smallBtnDanger}
+                      disabled={togglingUid === d.uid}
                       onPress={async () => {
-                        await setDriverActiveStatus(d.uid, !d.active);
-                        await onLogAction(
-                          d.active ? 'DRIVER_DEACTIVATED' : 'DRIVER_ACTIVATED',
-                          d.uid,
-                          d.email
-                        );
+                        setTogglingUid(d.uid);
+                        try {
+                          const nextActive = !d.active;
+                          await setDriverActiveStatus(d.uid, nextActive);
+                          await onLogAction(
+                            nextActive ? 'DRIVER_ACTIVATED' : 'DRIVER_DEACTIVATED',
+                            d.uid,
+                            d.email
+                          );
+                          setFeedback(
+                            `${d.name || d.email} ${nextActive ? 'activated' : 'deactivated'}.`
+                          );
+                        } catch (err) {
+                          Alert.alert('Update Failed', (err as Error).message);
+                        } finally {
+                          setTogglingUid(null);
+                        }
                       }}
                     >
                       <Text style={styles.smallBtnDangerText}>
-                        {d.active ? 'Deactivate' : 'Activate'}
+                        {togglingUid === d.uid
+                          ? 'Updating...'
+                          : d.active
+                          ? 'Deactivate'
+                          : 'Activate'}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -265,50 +282,88 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                 subtitle="Students appear here when they register via the Student app."
               />
             ) : (
-              filteredStudents.map((s) => (
-                <View key={s.uid} style={styles.card}>
-                  <View style={styles.rowTop}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.name}>{s.name}</Text>
-                      <Text style={styles.email}>{s.email}</Text>
-                      <Text style={styles.meta}>
-                        USN: {s.usn || '--'} • Preferred Bus: {s.preferredBusId || 'BUS_01'}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={async () => {
-                        await setStudentActiveStatus(s.uid, !s.active);
-                        await onLogAction(
-                          s.active ? 'STUDENT_DEACTIVATED' : 'STUDENT_ACTIVATED',
-                          s.uid,
-                          s.email
-                        );
-                      }}
-                      style={[
-                        styles.badge,
-                        {
-                          backgroundColor: s.active
-                            ? JCE_COLORS.liveBg
-                            : JCE_COLORS.dangerBg,
-                        },
-                      ]}
-                    >
-                      <Text
+              filteredStudents.map((s) => {
+                const isBusy = togglingUid === s.uid;
+                const handleToggleStudent = async () => {
+                  setTogglingUid(s.uid);
+                  try {
+                    const nextActive = !s.active;
+                    await setStudentActiveStatus(s.uid, nextActive, {
+                      name: s.name,
+                      email: s.email,
+                    });
+                    await onLogAction(
+                      nextActive ? 'STUDENT_ACTIVATED' : 'STUDENT_DEACTIVATED',
+                      s.uid,
+                      s.email
+                    );
+                    setFeedback(
+                      `Student ${s.name || s.email} is now ${nextActive ? 'ACTIVE' : 'SUSPENDED'}.`
+                    );
+                  } catch (err) {
+                    Alert.alert('Student Status Update Failed', (err as Error).message);
+                  } finally {
+                    setTogglingUid(null);
+                  }
+                };
+
+                return (
+                  <View key={s.uid} style={styles.card}>
+                    <View style={styles.rowTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.name}>{s.name}</Text>
+                        <Text style={styles.email}>{s.email}</Text>
+                        <Text style={styles.meta}>
+                          USN: {s.usn || '--'} • Preferred Bus: {s.preferredBusId || 'BUS_01'}
+                        </Text>
+                      </View>
+                      <View
                         style={[
-                          styles.badgeText,
+                          styles.badge,
                           {
-                            color: s.active
-                              ? JCE_COLORS.liveText
-                              : JCE_COLORS.dangerText,
+                            backgroundColor: s.active
+                              ? JCE_COLORS.liveBg
+                              : JCE_COLORS.dangerBg,
                           },
                         ]}
                       >
-                        {s.active ? 'ACTIVE' : 'SUSPENDED'}
-                      </Text>
-                    </TouchableOpacity>
+                        <Text
+                          style={[
+                            styles.badgeText,
+                            {
+                              color: s.active
+                                ? JCE_COLORS.liveText
+                                : JCE_COLORS.dangerText,
+                            },
+                          ]}
+                        >
+                          {s.active ? 'ACTIVE' : 'SUSPENDED'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.btnRow}>
+                      <TouchableOpacity
+                        disabled={isBusy}
+                        onPress={handleToggleStudent}
+                        style={s.active ? styles.smallBtnDanger : styles.smallBtn}
+                      >
+                        <Text
+                          style={
+                            s.active ? styles.smallBtnDangerText : styles.smallBtnText
+                          }
+                        >
+                          {isBusy
+                            ? 'Updating...'
+                            : s.active
+                            ? 'Suspend Student'
+                            : 'Activate Student'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                </View>
-              ))
+                );
+              })
             )}
           </>
         )}

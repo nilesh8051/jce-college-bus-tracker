@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import {
@@ -12,7 +12,12 @@ import {
   JCE_CAMPUS_COORDS,
   RouteDefinition,
 } from '@jce/common-services';
-import { JCE_COLORS, JCE_RADII } from '@jce/shared-ui';
+import {
+  JCE_ASSETS,
+  JCE_COLORS,
+  JCE_RADII,
+  useSmoothAnimatedBuses,
+} from '@jce/shared-ui';
 
 // Zero-cost open-source vector map style (OpenFreeMap / OpenStreetMap data, no API key)
 const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -46,10 +51,14 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
 }) => {
   const cameraRef = useRef<MapLibreGL.CameraRef>(null);
   const [mapError, setMapError] = useState(false);
+  const [followBus, setFollowBus] = useState(true);
 
+  const animatedBuses = useSmoothAnimatedBuses(buses, 2850);
   const selectedBus = buses.find((b) => b.busId === selectedBusId);
 
+  // Enable follow mode when user selects a different bus
   useEffect(() => {
+    setFollowBus(true);
     if (
       selectedBus &&
       isValidCoordinate(selectedBus.latitude, selectedBus.longitude)
@@ -59,13 +68,50 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
           selectedBus.longitude as number,
           selectedBus.latitude as number,
         ],
-        zoomLevel: 15,
+        zoomLevel: 15.5,
         animationDuration: 700,
       });
     }
   }, [selectedBusId]);
 
+  // Smoothly track selected bus when Follow Bus is active (glides at native 60fps)
+  useEffect(() => {
+    if (!followBus || !selectedBus) return;
+    if (!isValidCoordinate(selectedBus.latitude, selectedBus.longitude)) return;
+
+    cameraRef.current?.setCamera({
+      centerCoordinate: [
+        selectedBus.longitude as number,
+        selectedBus.latitude as number,
+      ],
+      animationDuration: 2800,
+    });
+  }, [
+    followBus,
+    selectedBus?.latitude,
+    selectedBus?.longitude,
+    selectedBus?.timestamp,
+  ]);
+
+  const focusSelectedBus = () => {
+    setFollowBus(true);
+    if (
+      selectedBus &&
+      isValidCoordinate(selectedBus.latitude, selectedBus.longitude)
+    ) {
+      cameraRef.current?.setCamera({
+        centerCoordinate: [
+          selectedBus.longitude as number,
+          selectedBus.latitude as number,
+        ],
+        zoomLevel: 15.5,
+        animationDuration: 600,
+      });
+    }
+  };
+
   const focusCampus = () => {
+    setFollowBus(false);
     cameraRef.current?.setCamera({
       centerCoordinate: DEFAULT_MAP_CENTER,
       zoomLevel: DEFAULT_MAP_ZOOM,
@@ -74,6 +120,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
   };
 
   const focusStudent = async () => {
+    setFollowBus(false);
     const loc = studentCoords || (await onRequestStudentLocation());
     if (loc) {
       cameraRef.current?.setCamera({
@@ -101,6 +148,37 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
         )
     ) || [];
 
+  const busesGeoJson = useMemo<GeoJSON.FeatureCollection<GeoJSON.Point>>(
+    () => ({
+      type: 'FeatureCollection',
+      features: animatedBuses.map((item) => {
+        const status = getCalculatedBusStatus(
+          item.bus,
+          nowMs,
+          liveThresholdMs,
+          staleThresholdMs
+        );
+        return {
+          type: 'Feature',
+          id: item.bus.busId,
+          geometry: {
+            type: 'Point',
+            coordinates: [item.longitude, item.latitude],
+          },
+          properties: {
+            busId: item.bus.busId,
+            label: item.bus.busId.replace('_', ' '),
+            status,
+            color: getPinColor(status),
+            isSelected: item.bus.busId === selectedBusId ? 1 : 0,
+            heading: item.heading,
+          },
+        };
+      }),
+    }),
+    [animatedBuses, nowMs, liveThresholdMs, staleThresholdMs, selectedBusId]
+  );
+
   return (
     <View style={[styles.shell, isFullScreen && styles.shellFullScreen]}>
       <MapLibreGL.MapView
@@ -108,8 +186,16 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
         mapStyle={OPENFREEMAP_LIBERTY_STYLE}
         logoEnabled={false}
         attributionEnabled={true}
+        preferredFramesPerSecond={60}
         onDidFailLoadingMap={() => setMapError(true)}
+        onRegionWillChange={(feature) => {
+          if (feature.properties?.isUserInteraction) {
+            setFollowBus(false);
+          }
+        }}
       >
+        <MapLibreGL.Images images={{ 'jce-bus-arrow': JCE_ASSETS.busArrow }} />
+
         <MapLibreGL.Camera
           ref={cameraRef}
           defaultSettings={{
@@ -153,53 +239,75 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
           </MapLibreGL.PointAnnotation>
         ) : null}
 
-        {/* Fleet Bus Markers */}
-        {buses
-          .filter((b) => isValidCoordinate(b.latitude, b.longitude))
-          .map((bus) => {
-            const status = getCalculatedBusStatus(
-              bus,
-              nowMs,
-              liveThresholdMs,
-              staleThresholdMs
-            );
-            const isSelected = bus.busId === selectedBusId;
-            return (
-              <MapLibreGL.PointAnnotation
-                key={bus.busId}
-                id={`bus-${bus.busId}`}
-                coordinate={[bus.longitude as number, bus.latitude as number]}
-                onSelected={() => onSelectBus(bus.busId)}
-              >
-                <View
-                  style={[
-                    styles.busMarker,
-                    {
-                      borderColor: getPinColor(status),
-                      backgroundColor: isSelected
-                        ? JCE_COLORS.navy
-                        : JCE_COLORS.white,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.busDot,
-                      { backgroundColor: getPinColor(status) },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.busMarkerText,
-                      isSelected && { color: JCE_COLORS.gold },
-                    ]}
-                  >
-                    {bus.busId.replace('_', ' ')}
-                  </Text>
-                </View>
-              </MapLibreGL.PointAnnotation>
-            );
-          })}
+        {/* Smooth 60fps OpenGL Fleet Bus Markers with Directional Heading */}
+        <MapLibreGL.ShapeSource
+          id="student-buses-source"
+          shape={busesGeoJson}
+          onPress={(event) => {
+            const tappedId = event.features?.[0]?.properties?.busId;
+            if (typeof tappedId === 'string') {
+              onSelectBus(tappedId);
+            }
+          }}
+        >
+          <MapLibreGL.CircleLayer
+            id="student-buses-halo"
+            style={{
+              circleRadius: [
+                'case',
+                ['==', ['get', 'isSelected'], 1],
+                24,
+                17,
+              ],
+              circleColor: ['get', 'color'],
+              circleOpacity: [
+                'case',
+                ['==', ['get', 'status'], 'live'],
+                0.26,
+                0.12,
+              ],
+              circleStrokeWidth: [
+                'case',
+                ['==', ['get', 'isSelected'], 1],
+                2.5,
+                1.5,
+              ],
+              circleStrokeColor: ['get', 'color'],
+              circlePitchAlignment: 'map',
+            }}
+          />
+          <MapLibreGL.SymbolLayer
+            id="student-buses-arrow"
+            style={{
+              iconImage: 'jce-bus-arrow',
+              iconSize: [
+                'case',
+                ['==', ['get', 'isSelected'], 1],
+                0.44,
+                0.35,
+              ],
+              iconRotate: ['get', 'heading'],
+              iconRotationAlignment: 'map',
+              iconPitchAlignment: 'map',
+              iconAllowOverlap: true,
+              iconIgnorePlacement: true,
+            }}
+          />
+          <MapLibreGL.SymbolLayer
+            id="student-buses-label"
+            style={{
+              textField: ['get', 'label'],
+              textFont: ['Noto Sans Bold'],
+              textSize: 11,
+              textOffset: [0, 2.0],
+              textColor: JCE_COLORS.textPrimary,
+              textHaloColor: JCE_COLORS.white,
+              textHaloWidth: 2,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+          />
+        </MapLibreGL.ShapeSource>
       </MapLibreGL.MapView>
 
       {/* Top Overlay Controls */}
@@ -232,6 +340,19 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
 
       {/* Bottom Right Quick Focus Buttons */}
       <View style={styles.bottomControls}>
+        <TouchableOpacity
+          onPress={focusSelectedBus}
+          style={[styles.controlBtn, followBus && styles.followBtnActive]}
+        >
+          <Text
+            style={[
+              styles.controlBtnText,
+              followBus && styles.followBtnTextActive,
+            ]}
+          >
+            {followBus ? 'Following' : 'Follow Bus'}
+          </Text>
+        </TouchableOpacity>
         <TouchableOpacity onPress={focusCampus} style={styles.controlBtn}>
           <Text style={styles.controlBtnText}>Campus</Text>
         </TouchableOpacity>
@@ -315,6 +436,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: JCE_COLORS.navy,
+  },
+  followBtnActive: {
+    backgroundColor: JCE_COLORS.liveBg,
+    borderColor: JCE_COLORS.live,
+  },
+  followBtnTextActive: {
+    color: JCE_COLORS.liveText,
   },
   myLocBtn: {
     backgroundColor: JCE_COLORS.navy,

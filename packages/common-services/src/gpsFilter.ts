@@ -1,5 +1,10 @@
 import { GPS_THRESHOLDS } from './constants';
-import { calculateDistanceMeters, Coordinates, isValidCoordinate } from './geo';
+import {
+  calculateBearingDegrees,
+  calculateDistanceMeters,
+  Coordinates,
+  isValidCoordinate,
+} from './geo';
 import { GpsFixInput } from './types';
 
 export interface GpsTransmissionDecision {
@@ -14,6 +19,78 @@ export interface GpsTransmissionDecision {
     | 'STATIONARY_SKIP';
   accuracyThresholdM: number;
   distanceDeltaM: number;
+}
+
+/**
+ * Filters stationary GPS drift, smooths medium-accuracy fixes, and derives
+ * compass heading from movement when hardware heading is unavailable.
+ */
+export function stabilizeGpsFix(
+  fix: GpsFixInput,
+  state: {
+    lastPosition: Coordinates | null;
+    lastAccuracy: number | null;
+    lastHeading: number | null;
+  }
+): GpsFixInput {
+  if (!state.lastPosition || !isValidCoordinate(fix.latitude, fix.longitude)) {
+    return fix;
+  }
+
+  const dist = calculateDistanceMeters(state.lastPosition, {
+    latitude: fix.latitude,
+    longitude: fix.longitude,
+  });
+  const speedMs =
+    fix.speed !== null && fix.speed !== undefined && !Number.isNaN(fix.speed)
+      ? Math.max(0, fix.speed)
+      : 0;
+  const anchorRadius = Math.max(4, Math.min(12, fix.accuracy * 0.4));
+  const significantlySharper =
+    state.lastAccuracy !== null && fix.accuracy <= state.lastAccuracy * 0.7;
+
+  // Hold steady anchor when parked/stopped unless accuracy sharply improves
+  if (speedMs < 0.8 && dist < anchorRadius && !significantlySharper) {
+    return {
+      ...fix,
+      latitude: state.lastPosition.latitude,
+      longitude: state.lastPosition.longitude,
+      speed: 0,
+      heading: state.lastHeading ?? fix.heading,
+    };
+  }
+
+  // Subtle jitter damping when accuracy is noisy (>25m) on short moves
+  let latitude = fix.latitude;
+  let longitude = fix.longitude;
+  if (fix.accuracy > 25 && dist < 50) {
+    latitude = state.lastPosition.latitude * 0.25 + fix.latitude * 0.75;
+    longitude = state.lastPosition.longitude * 0.25 + fix.longitude * 0.75;
+  }
+
+  const hasHardwareHeading =
+    fix.heading !== null &&
+    fix.heading !== undefined &&
+    !Number.isNaN(fix.heading) &&
+    fix.heading >= 0 &&
+    speedMs >= 1.2;
+
+  const computedHeading = calculateBearingDegrees(
+    state.lastPosition,
+    { latitude, longitude },
+    2
+  );
+
+  const heading = hasHardwareHeading
+    ? fix.heading
+    : computedHeading ?? state.lastHeading ?? fix.heading;
+
+  return {
+    ...fix,
+    latitude,
+    longitude,
+    heading,
+  };
 }
 
 export function evaluateGpsTransmission(
@@ -70,6 +147,19 @@ export function evaluateGpsTransmission(
     latitude: fix.latitude,
     longitude: fix.longitude,
   });
+
+  // Reject impossible GPS teleport spikes (>160 km/h on jumps >150m)
+  if (timeElapsed > 0 && timeElapsed < 60_000 && distanceDeltaM > 150) {
+    const impliedKmh = (distanceDeltaM / (timeElapsed / 1000)) * 3.6;
+    if (impliedKmh > GPS_THRESHOLDS.MAX_PLAUSIBLE_SPEED_KMH) {
+      return {
+        shouldTransmit: false,
+        reason: 'INVALID_COORDS',
+        accuracyThresholdM,
+        distanceDeltaM,
+      };
+    }
+  }
 
   if (distanceDeltaM >= GPS_THRESHOLDS.DISTANCE_DELTA_MIN_M) {
     return {

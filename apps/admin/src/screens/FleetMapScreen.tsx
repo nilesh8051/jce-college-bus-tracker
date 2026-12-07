@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import {
@@ -11,7 +11,14 @@ import {
   JCE_CAMPUS_COORDS,
   SystemConfig,
 } from '@jce/common-services';
-import { JCE_COLORS, JCE_RADII, JCE_SPACING, StatusChip } from '@jce/shared-ui';
+import {
+  JCE_ASSETS,
+  JCE_COLORS,
+  JCE_RADII,
+  JCE_SPACING,
+  StatusChip,
+  useSmoothAnimatedBuses,
+} from '@jce/shared-ui';
 
 const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -28,6 +35,7 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
 }) => {
   const cameraRef = useRef<MapLibreGL.CameraRef>(null);
   const [selectedId, setSelectedId] = useState(buses[0]?.busId || 'BUS_01');
+  const animatedBuses = useSmoothAnimatedBuses(buses, 2850);
   const selectedBus = buses.find((b) => b.busId === selectedId) || buses[0];
 
   const focusBus = (bus: BusTelemetry) => {
@@ -49,6 +57,43 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
     });
   };
 
+  const fleetGeoJson = useMemo<GeoJSON.FeatureCollection<GeoJSON.Point>>(
+    () => ({
+      type: 'FeatureCollection',
+      features: animatedBuses.map((item) => {
+        const st = getCalculatedBusStatus(
+          item.bus,
+          nowMs,
+          systemConfig.liveThresholdMs,
+          systemConfig.staleThresholdMs
+        );
+        const color =
+          st === 'live'
+            ? JCE_COLORS.live
+            : st === 'stale'
+            ? JCE_COLORS.stale
+            : JCE_COLORS.offline;
+        return {
+          type: 'Feature',
+          id: item.bus.busId,
+          geometry: {
+            type: 'Point',
+            coordinates: [item.longitude, item.latitude],
+          },
+          properties: {
+            busId: item.bus.busId,
+            label: item.bus.busId.replace('_', ' '),
+            status: st,
+            color,
+            isSelected: item.bus.busId === selectedId ? 1 : 0,
+            heading: item.heading,
+          },
+        };
+      }),
+    }),
+    [animatedBuses, nowMs, systemConfig.liveThresholdMs, systemConfig.staleThresholdMs, selectedId]
+  );
+
   return (
     <View style={styles.root}>
       <View style={styles.mapWrap}>
@@ -57,7 +102,10 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
           mapStyle={OPENFREEMAP_LIBERTY_STYLE}
           logoEnabled={false}
           attributionEnabled={true}
+          preferredFramesPerSecond={60}
         >
+          <MapLibreGL.Images images={{ 'jce-bus-arrow': JCE_ASSETS.busArrow }} />
+
           <MapLibreGL.Camera
             ref={cameraRef}
             defaultSettings={{
@@ -75,53 +123,55 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
             </View>
           </MapLibreGL.PointAnnotation>
 
-          {buses
-            .filter((b) => isValidCoordinate(b.latitude, b.longitude))
-            .map((bus) => {
-              const st = getCalculatedBusStatus(
-                bus,
-                nowMs,
-                systemConfig.liveThresholdMs,
-                systemConfig.staleThresholdMs
-              );
-              const color =
-                st === 'live'
-                  ? JCE_COLORS.live
-                  : st === 'stale'
-                  ? JCE_COLORS.stale
-                  : JCE_COLORS.offline;
-              const selected = bus.busId === selectedId;
-
-              return (
-                <MapLibreGL.PointAnnotation
-                  key={bus.busId}
-                  id={`fleet-${bus.busId}`}
-                  coordinate={[bus.longitude as number, bus.latitude as number]}
-                  onSelected={() => focusBus(bus)}
-                >
-                  <View
-                    style={[
-                      styles.marker,
-                      {
-                        borderColor: color,
-                        backgroundColor: selected
-                          ? JCE_COLORS.navy
-                          : JCE_COLORS.white,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.markerText,
-                        selected && { color: JCE_COLORS.gold },
-                      ]}
-                    >
-                      {bus.busId.replace('_', ' ')}
-                    </Text>
-                  </View>
-                </MapLibreGL.PointAnnotation>
-              );
-            })}
+          <MapLibreGL.ShapeSource
+            id="admin-fleet-buses-source"
+            shape={fleetGeoJson}
+            onPress={(event) => {
+              const tappedId = event.features?.[0]?.properties?.busId;
+              if (typeof tappedId === 'string') {
+                const match = buses.find((b) => b.busId === tappedId);
+                if (match) focusBus(match);
+              }
+            }}
+          >
+            <MapLibreGL.CircleLayer
+              id="admin-fleet-halo"
+              style={{
+                circleRadius: ['case', ['==', ['get', 'isSelected'], 1], 24, 17],
+                circleColor: ['get', 'color'],
+                circleOpacity: ['case', ['==', ['get', 'status'], 'live'], 0.26, 0.12],
+                circleStrokeWidth: ['case', ['==', ['get', 'isSelected'], 1], 2.5, 1.5],
+                circleStrokeColor: ['get', 'color'],
+                circlePitchAlignment: 'map',
+              }}
+            />
+            <MapLibreGL.SymbolLayer
+              id="admin-fleet-arrow"
+              style={{
+                iconImage: 'jce-bus-arrow',
+                iconSize: ['case', ['==', ['get', 'isSelected'], 1], 0.44, 0.35],
+                iconRotate: ['get', 'heading'],
+                iconRotationAlignment: 'map',
+                iconPitchAlignment: 'map',
+                iconAllowOverlap: true,
+                iconIgnorePlacement: true,
+              }}
+            />
+            <MapLibreGL.SymbolLayer
+              id="admin-fleet-label"
+              style={{
+                textField: ['get', 'label'],
+                textFont: ['Noto Sans Bold'],
+                textSize: 11,
+                textOffset: [0, 2.0],
+                textColor: JCE_COLORS.textPrimary,
+                textHaloColor: JCE_COLORS.white,
+                textHaloWidth: 2,
+                textAllowOverlap: true,
+                textIgnorePlacement: true,
+              }}
+            />
+          </MapLibreGL.ShapeSource>
         </MapLibreGL.MapView>
 
         <TouchableOpacity onPress={resetCampus} style={styles.campusBtn}>

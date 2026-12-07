@@ -13,7 +13,10 @@ test('FIREBASE_CONFIG preserves existing project jce-college-bus-tracker-9e092',
   assert.ok(FIREBASE_CONFIG.databaseURL.includes('asia-southeast1'));
 });
 
-test('mergeBusesSnapshot merges RTDB updates while keeping all 10 fleet buses', () => {
+test('mergeBusesSnapshot merges RTDB updates and excludes deleted buses', () => {
+  const fallback = mergeBusesSnapshot(null);
+  assert.equal(Object.keys(fallback).length, 10);
+
   const merged = mergeBusesSnapshot({
     BUS_01: {
       busId: 'BUS_01',
@@ -25,10 +28,10 @@ test('mergeBusesSnapshot merges RTDB updates while keeping all 10 fleet buses', 
     },
   });
 
-  assert.equal(Object.keys(merged).length, 10);
+  assert.equal(Object.keys(merged).length, 1);
   assert.equal(merged.BUS_01.speed, 24);
   assert.equal(merged.BUS_01.route, 'Mahantesh Nagar');
-  assert.equal(merged.BUS_02.status, 'offline');
+  assert.equal(merged.BUS_02, undefined);
 });
 
 test('mergeRoutesWithDefaults preserves BUS_01..BUS_10 routes', () => {

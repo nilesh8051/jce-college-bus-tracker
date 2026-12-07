@@ -76,3 +76,37 @@ export function calculatePathDistanceKm(points: Coordinates[]): number {
   }
   return Number((totalMeters / 1000).toFixed(3));
 }
+
+/**
+ * Calculates initial compass bearing in degrees [0, 360) from point A to B.
+ * Returns null if points are identical or within ~1.5m jitter radius.
+ */
+export function calculateBearingDegrees(
+  from: Coordinates | null | undefined,
+  to: Coordinates | null | undefined,
+  minDistanceMeters = 1.5
+): number | null {
+  if (
+    !from ||
+    !to ||
+    !isValidCoordinate(from.latitude, from.longitude) ||
+    !isValidCoordinate(to.latitude, to.longitude)
+  ) {
+    return null;
+  }
+  if (calculateDistanceMeters(from, to) < minDistanceMeters) {
+    return null;
+  }
+
+  const lat1 = (from.latitude * Math.PI) / 180;
+  const lat2 = (to.latitude * Math.PI) / 180;
+  const dLon = ((to.longitude - from.longitude) * Math.PI) / 180;
+
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+
+  const brng = (Math.atan2(y, x) * 180) / Math.PI;
+  return (Math.round(brng) + 360) % 360;
+}

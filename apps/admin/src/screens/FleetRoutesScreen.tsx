@@ -17,6 +17,7 @@ import {
 } from '@jce/common-services';
 import {
   createBusNode,
+  deleteBusNode,
   setBusActiveState,
   upsertBusMetadata,
   upsertRoute,
@@ -110,11 +111,41 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
   };
 
   const handleToggleBusActive = async (bus: BusTelemetry) => {
-    const nextActive = bus.active === false;
-    await setBusActiveState(bus.busId, nextActive);
-    await onLogAction(
-      nextActive ? 'BUS_ACTIVATED' : 'BUS_DEACTIVATED',
-      bus.busId
+    try {
+      const nextActive = bus.active === false;
+      await setBusActiveState(bus.busId, nextActive);
+      await onLogAction(
+        nextActive ? 'BUS_ACTIVATED' : 'BUS_DEACTIVATED',
+        bus.busId
+      );
+      setFeedback(
+        `${bus.busId} ${nextActive ? 'reactivated' : 'deactivated'}.`
+      );
+    } catch (err) {
+      Alert.alert('Update Failed', (err as Error).message);
+    }
+  };
+
+  const handleRemoveBus = (bus: BusTelemetry) => {
+    Alert.alert(
+      'Remove Bus?',
+      `Permanently remove ${bus.name || bus.busId} (${bus.busId}) from Firebase fleet tracking?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove Bus',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteBusNode(bus.busId);
+              await onLogAction('BUS_REMOVED', bus.busId, bus.route || '');
+              setFeedback(`Removed ${bus.busId} from fleet.`);
+            } catch (err) {
+              Alert.alert('Remove Failed', (err as Error).message);
+            }
+          },
+        },
+      ]
     );
   };
 
@@ -284,6 +315,12 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                       <Text style={styles.smallBtnDangerText}>
                         {isActive ? 'Deactivate' : 'Reactivate'}
                       </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.smallBtnRemove}
+                      onPress={() => handleRemoveBus(bus)}
+                    >
+                      <Text style={styles.smallBtnRemoveText}>Remove Bus</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -562,6 +599,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: JCE_COLORS.dangerText,
+  },
+  smallBtnRemove: {
+    flex: 1,
+    backgroundColor: JCE_COLORS.danger,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.sm,
+    alignItems: 'center',
+  },
+  smallBtnRemoveText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
   },
   chipsRow: {
     gap: 8,

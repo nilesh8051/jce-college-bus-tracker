@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Linking } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Linking } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
@@ -26,6 +26,7 @@ import {
 } from '../services/sessionStorage';
 import {
   DRIVER_BACKGROUND_LOCATION_TASK,
+  enqueueDriverLocations,
   subscribeTelemetrySnapshotChanges,
 } from '../tasks/backgroundLocationTask';
 
@@ -191,6 +192,78 @@ export function useDriverCockpit(driver: {
     return () => clearInterval(id);
   }, []);
 
+  // Dual-lock high-frequency foreground watch + 3s safety pulse while tracking in foreground
+  const lastFixTimeRef = useRef(0);
+  useEffect(() => {
+    lastFixTimeRef.current = snapshot.lastFixTime;
+  }, [snapshot.lastFixTime]);
+
+  useEffect(() => {
+    if (!isTracking) return;
+
+    let fgSub: Location.LocationSubscription | null = null;
+    let pulseId: ReturnType<typeof setInterval> | null = null;
+    let active = true;
+
+    const startForegroundWatch = async () => {
+      if (fgSub || !active) return;
+      try {
+        fgSub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.BestForNavigation,
+            timeInterval: 3000,
+            distanceInterval: 0,
+            mayShowUserSettingsDialog: true,
+          },
+          (loc) => {
+            lastFixTimeRef.current = Date.now();
+            enqueueDriverLocations([loc]);
+          }
+        );
+      } catch {
+        // Background TaskManager continues running even if watch fails
+      }
+    };
+
+    const stopForegroundWatch = () => {
+      if (fgSub) {
+        fgSub.remove();
+        fgSub = null;
+      }
+    };
+
+    startForegroundWatch();
+
+    pulseId = setInterval(async () => {
+      if (!active || AppState.currentState !== 'active') return;
+      if (Date.now() - lastFixTimeRef.current < 3500) return;
+      try {
+        const loc = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.BestForNavigation,
+        });
+        lastFixTimeRef.current = Date.now();
+        await enqueueDriverLocations([loc]);
+      } catch {
+        // Ignore transient timeout when GNSS signal is searching
+      }
+    }, 3200);
+
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        startForegroundWatch();
+      } else {
+        stopForegroundWatch();
+      }
+    });
+
+    return () => {
+      active = false;
+      appSub.remove();
+      stopForegroundWatch();
+      if (pulseId) clearInterval(pulseId);
+    };
+  }, [isTracking]);
+
   const ensurePermissions = useCallback(async (): Promise<boolean> => {
     const notifRes = await Notifications.requestPermissionsAsync();
     const fgRes = await Location.requestForegroundPermissionsAsync();
@@ -271,13 +344,15 @@ export function useDriverCockpit(driver: {
       await Location.startLocationUpdatesAsync(DRIVER_BACKGROUND_LOCATION_TASK, {
         accuracy: Location.Accuracy.BestForNavigation,
         timeInterval: 3000,
-        distanceInterval: 3,
-        deferredUpdatesInterval: 3000,
+        distanceInterval: 0,
+        deferredUpdatesInterval: 0,
+        deferredUpdatesDistance: 0,
+        mayShowUserSettingsDialog: true,
         showsBackgroundLocationIndicator: true,
         pausesUpdatesAutomatically: false,
         foregroundService: {
           notificationTitle: `JCE Driver • ${driver.busId.replace('_', ' ')} LIVE`,
-          notificationBody: `Broadcasting ${driver.route || 'route'} GPS (lock-screen safe)`,
+          notificationBody: `Broadcasting ${driver.route || 'route'} GPS every 3s (lock-screen safe)`,
           notificationColor: '#F5A900',
           killServiceOnDestroy: false,
         },

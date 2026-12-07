@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildBusTelemetryUpdate,
   buildCsvReport,
+  calculateBearingDegrees,
   calculateDistanceMeters,
   calculatePathDistanceKm,
   evaluateGpsTransmission,
@@ -17,6 +18,7 @@ import {
   OfflineGpsQueue,
   sortBusesByPriority,
   speedMsToKmh,
+  stabilizeGpsFix,
 } from '../src/index';
 
 test('INITIAL_BUSES and INITIAL_ROUTES preserve all 10 buses and campus endpoints', () => {
@@ -250,4 +252,43 @@ test('helpers formatRelativeTime, speedMsToKmh, calculatePathDistanceKm, buildBu
   assert.equal(payload.accuracy, 10);
   assert.equal(payload.heading, 45);
   assert.equal(payload.status, 'live');
+});
+
+test('stabilizeGpsFix, calculateBearingDegrees, and 3s heartbeat prevent stationary drift and gaps', () => {
+  const anchor = { latitude: 15.796169, longitude: 74.473989 };
+  const east = { latitude: 15.796169, longitude: 74.474989 };
+
+  const bearing = calculateBearingDegrees(anchor, east);
+  assert.equal(bearing, 90);
+
+  // Stationary drift within ~3m should remain anchored at zero speed
+  const anchored = stabilizeGpsFix(
+    {
+      latitude: 15.79619,
+      longitude: 74.474005,
+      accuracy: 15,
+      speed: 0.2,
+      heading: null,
+      timestamp: 200_000,
+    },
+    { lastPosition: anchor, lastAccuracy: 12, lastHeading: 90 }
+  );
+  assert.equal(anchored.latitude, anchor.latitude);
+  assert.equal(anchored.longitude, anchor.longitude);
+  assert.equal(anchored.speed, 0);
+
+  // 3-second heartbeat triggers reliably even when stationary
+  const threeSecHeartbeat = evaluateGpsTransmission(
+    {
+      latitude: anchor.latitude,
+      longitude: anchor.longitude,
+      accuracy: 10,
+      speed: 0,
+      heading: 0,
+      timestamp: 103_000,
+    },
+    { lastTransmitTime: 100_000, lastPosition: anchor, transmitCount: 1, indoorTestMode: false }
+  );
+  assert.equal(threeSecHeartbeat.shouldTransmit, true);
+  assert.equal(threeSecHeartbeat.reason, 'HEARTBEAT');
 });

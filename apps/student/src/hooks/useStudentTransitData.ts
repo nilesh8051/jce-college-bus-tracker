@@ -20,6 +20,7 @@ import {
   fetchSystemConfigOnce,
   subscribeToBuses,
   subscribeToConnectionState,
+  subscribeToSystemConfig,
 } from '@jce/firebase';
 import {
   shouldTriggerBusLiveAlert,
@@ -95,29 +96,40 @@ export function useStudentTransitData(
     };
   }, []);
 
-  // Attach /buses listener only while app is in foreground to stay well within Spark 100-connection limit
+  // Attach /buses & /system listeners only while app is in foreground to stay well within Spark 100-connection limit
   useEffect(() => {
     let unsubBuses: (() => void) | null = null;
+    let unsubSystem: (() => void) | null = null;
 
     const attach = () => {
-      if (unsubBuses) return;
-      unsubBuses = subscribeToBuses(
-        (merged) => {
-          setBusMap(merged);
-          setIsLoading(false);
-          setErrorMessage(null);
-        },
-        (err) => {
-          setIsLoading(false);
-          setErrorMessage(err.message || 'Unable to sync live buses from Firebase.');
-        }
-      );
+      if (!unsubBuses) {
+        unsubBuses = subscribeToBuses(
+          (merged) => {
+            setBusMap(merged);
+            setIsLoading(false);
+            setErrorMessage(null);
+          },
+          (err) => {
+            setIsLoading(false);
+            setErrorMessage(err.message || 'Unable to sync live buses from Firebase.');
+          }
+        );
+      }
+      if (!unsubSystem) {
+        unsubSystem = subscribeToSystemConfig((cfg) => {
+          setSystemConfig(cfg);
+        });
+      }
     };
 
     const detach = () => {
       if (unsubBuses) {
         unsubBuses();
         unsubBuses = null;
+      }
+      if (unsubSystem) {
+        unsubSystem();
+        unsubSystem = null;
       }
     };
 

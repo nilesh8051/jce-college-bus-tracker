@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -77,6 +77,53 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
   );
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAnnouncement(systemConfig.announcement || '');
+    setAllowGuest(systemConfig.allowGuestStudentTracking !== false);
+    setMaintenance(Boolean(systemConfig.maintenanceMode));
+    setLiveSec(String(Math.round((systemConfig.liveThresholdMs || 30000) / 1000)));
+    setStaleSec(String(Math.round((systemConfig.staleThresholdMs || 120000) / 1000)));
+  }, [systemConfig]);
+
+  const handleToggleSwitch = async (
+    field: 'maintenanceMode' | 'allowGuestStudentTracking',
+    nextValue: boolean
+  ) => {
+    if (field === 'maintenanceMode') {
+      setMaintenance(nextValue);
+    } else {
+      setAllowGuest(nextValue);
+    }
+
+    try {
+      const updates: Partial<SystemConfig> = { [field]: nextValue };
+      await updateSystemConfig(updates);
+      onUpdateSystemLocal({
+        ...systemConfig,
+        ...updates,
+        lastUpdated: Date.now(),
+      });
+      await onLogAction(
+        'SYSTEM_CONFIG_UPDATED',
+        'system',
+        `${field}=${nextValue}`
+      );
+      setFeedback(
+        field === 'maintenanceMode'
+          ? `Maintenance Mode ${nextValue ? 'ENABLED' : 'DISABLED'} live across Student & Driver apps.`
+          : `Student Guest Tracking ${nextValue ? 'enabled' : 'disabled'}.`
+      );
+    } catch (err) {
+      // Roll back switch on error
+      if (field === 'maintenanceMode') {
+        setMaintenance(!nextValue);
+      } else {
+        setAllowGuest(!nextValue);
+      }
+      Alert.alert('Update Failed', (err as Error).message);
+    }
+  };
 
   const tripSummary = summarizeTrips(recentTrips);
 
@@ -225,7 +272,9 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
               </Text>
               <Switch
                 value={allowGuest}
-                onValueChange={setAllowGuest}
+                onValueChange={(val) =>
+                  handleToggleSwitch('allowGuestStudentTracking', val)
+                }
                 trackColor={{ false: JCE_COLORS.borderStrong, true: JCE_COLORS.live }}
               />
             </View>
@@ -234,7 +283,9 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
               <Text style={styles.switchLabel}>Maintenance Mode</Text>
               <Switch
                 value={maintenance}
-                onValueChange={setMaintenance}
+                onValueChange={(val) =>
+                  handleToggleSwitch('maintenanceMode', val)
+                }
                 trackColor={{ false: JCE_COLORS.borderStrong, true: JCE_COLORS.danger }}
               />
             </View>

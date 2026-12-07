@@ -19,7 +19,6 @@ import {
   DEFAULT_SYSTEM_CONFIG,
   fetchDailyAnalytics,
   fetchDailyAnalyticsRange,
-  fetchSystemConfigOnce,
   fetchTripsForBus,
   formatUtcDateKey,
   subscribeToAllDrivers,
@@ -28,6 +27,7 @@ import {
   subscribeToBuses,
   subscribeToConnectionState,
   subscribeToRoutes,
+  subscribeToSystemConfig,
 } from '@jce/firebase';
 import { getRecentIstDateKeys } from '../utils/analyticsReports';
 
@@ -114,6 +114,7 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
         subscribeToAllStudents(setStudents, (err) => setError(err.message)),
         subscribeToRoutes(setRoutesMap, (err) => setError(err.message)),
         subscribeToAuditLogs(40, setAuditLogs, (err) => setError(err.message)),
+        subscribeToSystemConfig(setSystemConfig, (err) => setError(err.message)),
       ];
     };
 
@@ -123,7 +124,6 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
     };
 
     attachAll();
-    fetchSystemConfigOnce().then(setSystemConfig).catch(() => {});
 
     const appSub = AppState.addEventListener('change', (next) => {
       if (next === 'active') {

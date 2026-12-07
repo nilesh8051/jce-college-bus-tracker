@@ -32,9 +32,34 @@ export async function updateSystemConfig(
 ): Promise<void> {
   const db = getFirebaseDb();
   await update(ref(db, 'system'), {
+    appName: updates.appName || DEFAULT_SYSTEM_CONFIG.appName,
+    version: updates.version || DEFAULT_SYSTEM_CONFIG.version,
     ...updates,
     lastUpdated: Date.now(),
   });
+}
+
+export function subscribeToSystemConfig(
+  onData: (config: SystemConfig) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const db = getFirebaseDb();
+  return onValue(
+    ref(db, 'system'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_SYSTEM_CONFIG);
+        return;
+      }
+      onData({
+        ...DEFAULT_SYSTEM_CONFIG,
+        ...(snap.val() as Partial<SystemConfig>),
+      });
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
 }
 
 export function subscribeToConnectionState(

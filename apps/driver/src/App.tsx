@@ -5,11 +5,14 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
+import { SystemConfig } from '@jce/common-services';
 import {
+  DEFAULT_SYSTEM_CONFIG,
   DriverLookupResult,
   fetchDriverProfile,
   initFirebaseAuthForReactNative,
   subscribeToAuthState,
+  subscribeToSystemConfig,
 } from '@jce/firebase';
 import {
   AppErrorBoundary,
@@ -26,11 +29,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [lookup, setLookup] = useState<DriverLookupResult | null>(null);
+  const [systemConfig, setSystemConfig] = useState<SystemConfig>(DEFAULT_SYSTEM_CONFIG);
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
-    const unsub = subscribeToAuthState(async (currentUser) => {
+    const unsubAuth = subscribeToAuthState(async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
         const res = await fetchDriverProfile(currentUser.uid);
@@ -40,7 +44,13 @@ export default function App() {
       }
       setAuthReady(true);
     });
-    return unsub;
+    const unsubSystem = subscribeToSystemConfig((cfg) => {
+      setSystemConfig(cfg);
+    });
+    return () => {
+      unsubAuth();
+      unsubSystem();
+    };
   }, []);
 
   return (
@@ -64,6 +74,8 @@ export default function App() {
               uid={user.uid}
               email={user.email || 'Driver Account'}
               lookup={lookup}
+              maintenanceMode={Boolean(systemConfig.maintenanceMode)}
+              announcement={systemConfig.announcement || ''}
             />
           </>
         )}

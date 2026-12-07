@@ -16,6 +16,7 @@ import {
   AppErrorBoundary,
   BrandedSplashOverlay,
   BrandHeader,
+  ErrorBanner,
   JCE_COLORS,
   LoadingState,
 } from '@jce/shared-ui';
@@ -40,6 +41,15 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
         subtitle="SUPER ADMIN CONTROL CENTER"
         isConnected={data.isConnected}
       />
+
+      {data.systemConfig.maintenanceMode ? (
+        <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
+          <ErrorBanner
+            message="MAINTENANCE MODE ACTIVE — Student & Driver apps are currently locked."
+            tone="warning"
+          />
+        </View>
+      ) : null}
 
       <View style={styles.body}>
         {data.loading ? (

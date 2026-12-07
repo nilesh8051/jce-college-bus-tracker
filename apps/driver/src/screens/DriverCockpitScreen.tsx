@@ -26,12 +26,16 @@ interface DriverCockpitScreenProps {
   uid: string;
   email: string;
   lookup: DriverLookupResult;
+  maintenanceMode?: boolean;
+  announcement?: string;
 }
 
 export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   uid,
   email,
   lookup,
+  maintenanceMode = false,
+  announcement = '',
 }) => {
   const isRegistered = lookup.registrationStatus === 'REGISTERED';
   const busId = lookup.profile?.busId || null;
@@ -92,11 +96,46 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
 
   const authWarn = regBannerText(lookup.registrationStatus);
 
+  if (maintenanceMode && !cockpit.isTracking) {
+    return (
+      <View style={styles.maintenanceContainer}>
+        <View style={styles.maintenanceCard}>
+          <Text style={styles.maintenanceBadge}>SYSTEM MAINTENANCE</Text>
+          <Text style={styles.maintenanceTitle}>
+            JCE Driver Portal Paused
+          </Text>
+          <Text style={styles.maintenanceText}>
+            The administrator has temporarily enabled Maintenance Mode. Starting
+            new GPS trips is disabled until maintenance completes.
+          </Text>
+          {announcement ? (
+            <ErrorBanner message={announcement} tone="warning" />
+          ) : null}
+          <Text style={styles.maintenanceHint}>
+            Signed in as {email}. Access resumes automatically when Maintenance
+            Mode is turned off.
+          </Text>
+          <JceButton
+            title="Sign Out"
+            onPress={() => signOutUser()}
+            variant="outline"
+          />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <ScrollView
       style={styles.root}
       contentContainerStyle={styles.content}
     >
+      {maintenanceMode ? (
+        <ErrorBanner
+          message="Maintenance Mode enabled by Admin — please stop your active trip once passengers reach safely."
+          tone="warning"
+        />
+      ) : null}
       {/* Assigned Bus Banner */}
       <View style={styles.banner}>
         <View style={styles.bannerLeft}>
@@ -551,5 +590,43 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: JCE_COLORS.darkText,
     lineHeight: 18,
+  },
+  maintenanceContainer: {
+    flex: 1,
+    backgroundColor: JCE_COLORS.darkBg,
+    justifyContent: 'center',
+    padding: JCE_SPACING.lg,
+  },
+  maintenanceCard: {
+    backgroundColor: JCE_COLORS.darkCard,
+    borderRadius: JCE_RADII.xl,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.gold,
+    padding: JCE_SPACING.xl,
+    gap: 12,
+  },
+  maintenanceBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(245, 169, 0, 0.18)',
+    color: JCE_COLORS.goldBright,
+    fontSize: 11,
+    fontWeight: '800',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: JCE_RADII.full,
+  },
+  maintenanceTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  maintenanceText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: JCE_COLORS.darkText,
+  },
+  maintenanceHint: {
+    fontSize: 12,
+    color: JCE_COLORS.darkMuted,
   },
 });
