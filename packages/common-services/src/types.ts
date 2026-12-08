@@ -49,6 +49,8 @@ export interface BusTelemetry {
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export type TripDirection = 'to_campus' | 'from_campus';
+
 export type DriverRegistrationStatus =
   | 'NOT_AUTHENTICATED'
   | 'CHECKING'
@@ -66,6 +68,8 @@ export interface DriverProfile {
   email: string;
   busId: BusId;
   route?: string;
+  authorizedRoutes?: Record<string, boolean>;
+  allowedDirections?: TripDirection[];
   phone?: string;
   licenseId?: string;
   vehicleNumber?: string;
@@ -73,6 +77,9 @@ export interface DriverProfile {
   active: boolean;
   approvalStatus?: ApprovalStatus;
   rejectionReason?: string;
+  approvedBy?: string;
+  approvedAt?: number;
+  rejectedAt?: number;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -84,14 +91,35 @@ export interface StudentProfile {
   usn?: string;
   phone?: string;
   branch?: string;
+  department?: string;
+  semester?: string;
+  photoUrl?: string;
   preferredBusId?: BusId;
   preferredStop?: string;
   role: 'student';
   active: boolean;
   approvalStatus?: ApprovalStatus;
   rejectionReason?: string;
+  approvedBy?: string;
+  approvedAt?: number;
+  rejectedAt?: number;
   createdAt: number;
   updatedAt?: number;
+}
+
+export interface FeedbackEntry {
+  id?: string;
+  uid: string;
+  name: string;
+  email?: string;
+  usn?: string;
+  busId?: string;
+  category: 'delay' | 'route' | 'app' | 'other';
+  message: string;
+  status: 'open' | 'resolved';
+  resolvedBy?: string;
+  resolvedAt?: number;
+  createdAt: number;
 }
 
 export interface AdminProfile {
@@ -108,6 +136,8 @@ export interface TripRecord {
   driverUid: string;
   driverEmail?: string;
   routeName?: string;
+  direction?: TripDirection;
+  startStopName?: string;
   startTime: number;
   endTime: number | null;
   durationMs: number;
@@ -147,6 +177,8 @@ export interface SystemConfig {
   announcement?: string;
   liveThresholdMs?: number;
   staleThresholdMs?: number;
+  adminContactEmail?: string;
+  adminContactPhone?: string;
 }
 
 export interface GpsFixInput {

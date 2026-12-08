@@ -5,6 +5,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
+import { trackAppEvent, TripDirection } from '@jce/common-services';
 import {
   completeTripRecord,
   FIREBASE_CONFIG,
@@ -55,6 +56,7 @@ export function useDriverCockpit(driver: {
   uid: string | null;
   email: string | null;
   busId: string | null;
+  authorizedBusIds?: string[];
   route: string | null;
   isRegistered: boolean;
 }) {
@@ -381,9 +383,23 @@ export function useDriverCockpit(driver: {
     return true;
   }, [refreshPermissions]);
 
-  const startTracking = useCallback(async (overrideRouteName?: string) => {
-    if (!driver.isRegistered || !driver.busId || !driver.uid) {
+  const startTracking = useCallback(async (
+    overrideRouteName?: string,
+    targetBusId?: string,
+    direction?: TripDirection,
+    startStopName?: string
+  ) => {
+    const activeBusId = (targetBusId || driver.busId || '').trim();
+    if (!driver.isRegistered || !activeBusId || !driver.uid) {
       setStatusError('Driver is not registered to a bus in Firebase /drivers.');
+      return;
+    }
+    if (
+      driver.authorizedBusIds &&
+      driver.authorizedBusIds.length > 0 &&
+      !driver.authorizedBusIds.includes(activeBusId)
+    ) {
+      setStatusError(`Route ${activeBusId} is not authorized for your driver profile.`);
       return;
     }
 
@@ -399,17 +415,19 @@ export function useDriverCockpit(driver: {
       }
 
       const trip = await startTripRecord({
-        busId: driver.busId,
+        busId: activeBusId,
         driverUid: driver.uid,
         driverEmail: driver.email || '',
         routeName: activeRoute,
+        direction,
+        startStopName,
       }).catch(() => null);
 
       const newSession: DriverSessionState = {
         isTracking: true,
         tripId: trip?.tripId || `offline_trip_${Date.now()}`,
         tripStartTime: trip?.startTime || Date.now(),
-        busId: driver.busId,
+        busId: activeBusId,
         routeName: activeRoute,
         driverUid: driver.uid,
         driverEmail: driver.email || '',
@@ -453,8 +471,8 @@ export function useDriverCockpit(driver: {
           showsBackgroundLocationIndicator: true,
           pausesUpdatesAutomatically: false,
           foregroundService: {
-            notificationTitle: `JCE Driver • ${driver.busId.replace('_', ' ')} LIVE`,
-            notificationBody: `Broadcasting ${driver.route || 'route'} GPS every 3s (lock-screen safe)`,
+            notificationTitle: `JCE Driver • ${activeBusId.replace('_', ' ')} LIVE`,
+            notificationBody: `Broadcasting ${activeRoute} GPS every 3s (lock-screen safe)`,
             notificationColor: '#F5A900',
             killServiceOnDestroy: false,
           },
@@ -462,6 +480,7 @@ export function useDriverCockpit(driver: {
       }
 
       await activateKeepAwakeAsync('jce-driver-cockpit').catch(() => {});
+      trackAppEvent('driver', 'trip_started', '/cockpit', { busId: activeBusId });
       setIsTracking(true);
     } catch (err) {
       setStatusError(
@@ -521,6 +540,7 @@ export function useDriverCockpit(driver: {
       setSnapshot(stoppedSnap);
       setSession(null);
       setIsTracking(false);
+      trackAppEvent('driver', 'trip_ended', '/cockpit');
     } finally {
       setBusy(false);
     }

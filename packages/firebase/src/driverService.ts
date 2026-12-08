@@ -5,7 +5,7 @@ import {
   INITIAL_BUSES,
 } from '@jce/common-services';
 import { get, onValue, ref, set, update } from 'firebase/database';
-import { createAuthAccount } from './authService';
+import { createAuthAccount, signOutUser } from './authService';
 import { getFirebaseDb } from './client';
 
 export interface DriverLookupResult {
@@ -53,10 +53,15 @@ function evaluateDriverSnapshot(
     phone: data.phone,
     licenseId: data.licenseId,
     vehicleNumber: data.vehicleNumber || busCfg?.vehicleNumber,
+    authorizedRoutes: data.authorizedRoutes,
+    allowedDirections: data.allowedDirections,
     role: 'driver',
     active: data.active !== false,
     approvalStatus,
     rejectionReason: data.rejectionReason,
+    approvedBy: data.approvedBy,
+    approvedAt: data.approvedAt,
+    rejectedAt: data.rejectedAt,
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   };
@@ -159,7 +164,28 @@ export async function registerDriverRequest(input: {
     updatedAt: now,
   });
 
+  // Immediately sign out so a pending driver cannot enter protected screens
+  await signOutUser();
+
   return profile;
+}
+
+export function getAuthorizedBusIdsForDriver(
+  profile: DriverProfile | null | undefined
+): string[] {
+  if (!profile) return [];
+  const ids = new Set<string>();
+  if (profile.authorizedRoutes) {
+    for (const [busId, allowed] of Object.entries(profile.authorizedRoutes)) {
+      if (allowed === true && busId.trim()) {
+        ids.add(busId.trim());
+      }
+    }
+  }
+  if (profile.busId && profile.busId.trim()) {
+    ids.add(profile.busId.trim());
+  }
+  return Array.from(ids);
 }
 
 export async function fetchDriverProfile(
@@ -248,10 +274,15 @@ export function subscribeToAllDrivers(
             phone: d.phone,
             licenseId: d.licenseId,
             vehicleNumber: d.vehicleNumber,
+            authorizedRoutes: d.authorizedRoutes,
+            allowedDirections: d.allowedDirections,
             role: 'driver',
             active: d.active !== false,
             approvalStatus,
             rejectionReason: d.rejectionReason,
+            approvedBy: d.approvedBy,
+            approvedAt: d.approvedAt,
+            rejectedAt: d.rejectedAt,
             createdAt: d.createdAt,
             updatedAt: d.updatedAt,
           };
@@ -276,6 +307,7 @@ export async function upsertDriverProfile(
     phone: driver.phone || '',
     licenseId: driver.licenseId || '',
     vehicleNumber: driver.vehicleNumber || '',
+    ...(driver.authorizedRoutes ? { authorizedRoutes: driver.authorizedRoutes } : {}),
     role: 'driver',
     active: driver.active,
     approvalStatus: driver.approvalStatus || (driver.active ? 'approved' : 'pending'),
@@ -286,14 +318,50 @@ export async function upsertDriverProfile(
 export async function assignDriverToBus(
   uid: string,
   busId: string,
-  routeName?: string
+  routeName?: string,
+  authorizedRoutes?: Record<string, boolean>
 ): Promise<void> {
   const db = getFirebaseDb();
   await update(ref(db, `drivers/${uid}`), {
     busId,
     ...(routeName ? { route: routeName } : {}),
+    authorizedRoutes: authorizedRoutes ?? { [busId]: true },
     updatedAt: Date.now(),
   });
+}
+
+export async function updateDriverAuthorizedRoutes(
+  uid: string,
+  authorizedRoutes: Record<string, boolean>,
+  primaryBusId?: string,
+  routeName?: string
+): Promise<void> {
+  const db = getFirebaseDb();
+  const payload: Record<string, unknown> = {
+    authorizedRoutes,
+    updatedAt: Date.now(),
+  };
+  if (primaryBusId) {
+    payload.busId = primaryBusId;
+  }
+  if (routeName !== undefined) {
+    payload.route = routeName;
+  }
+  await update(ref(db, `drivers/${uid}`), payload);
+}
+
+export async function updateDriverOwnProfile(
+  uid: string,
+  updates: { name?: string; phone?: string; licenseId?: string }
+): Promise<void> {
+  const db = getFirebaseDb();
+  const payload: Record<string, unknown> = {
+    updatedAt: Date.now(),
+  };
+  if (updates.name !== undefined) payload.name = updates.name.trim();
+  if (updates.phone !== undefined) payload.phone = updates.phone.trim();
+  if (updates.licenseId !== undefined) payload.licenseId = updates.licenseId.trim();
+  await update(ref(db, `drivers/${uid}`), payload);
 }
 
 export async function setDriverActiveStatus(
@@ -312,15 +380,37 @@ export async function setDriverApprovalStatus(
   uid: string,
   approvalStatus: ApprovalStatus,
   active: boolean,
-  options?: { busId?: string; route?: string; rejectionReason?: string }
+  options?: {
+    busId?: string;
+    route?: string;
+    rejectionReason?: string;
+    adminUid?: string;
+    authorizedRoutes?: Record<string, boolean>;
+  }
 ): Promise<void> {
   const db = getFirebaseDb();
-  await update(ref(db, `drivers/${uid}`), {
+  const now = Date.now();
+  const payload: Record<string, unknown> = {
     approvalStatus,
     active,
-    ...(options?.busId ? { busId: options.busId } : {}),
-    ...(options?.route ? { route: options.route } : {}),
-    ...(options?.rejectionReason ? { rejectionReason: options.rejectionReason } : {}),
-    updatedAt: Date.now(),
-  });
+    updatedAt: now,
+  };
+  if (options?.busId) {
+    payload.busId = options.busId;
+    payload.authorizedRoutes = options.authorizedRoutes ?? { [options.busId]: true };
+  } else if (options?.authorizedRoutes) {
+    payload.authorizedRoutes = options.authorizedRoutes;
+  }
+  if (options?.route) payload.route = options.route;
+  if (options?.rejectionReason !== undefined) {
+    payload.rejectionReason = options.rejectionReason;
+  }
+  if (approvalStatus === 'approved') {
+    if (options?.adminUid) payload.approvedBy = options.adminUid;
+    payload.approvedAt = now;
+  } else if (approvalStatus === 'rejected') {
+    if (options?.adminUid) payload.approvedBy = options.adminUid;
+    payload.rejectedAt = now;
+  }
+  await update(ref(db, `drivers/${uid}`), payload);
 }

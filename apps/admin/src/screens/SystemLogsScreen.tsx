@@ -14,13 +14,20 @@ import {
   BusTelemetry,
   DailyBusAnalytics,
   DriverProfile,
+  FeedbackEntry,
   formatRelativeTime,
   StudentProfile,
   SystemConfig,
+  trackAppEvent,
   TripRecord,
 } from '@jce/common-services';
-import { signOutUser, updateSystemConfig } from '@jce/firebase';
 import {
+  resolveFeedbackEntry,
+  signOutUser,
+  updateSystemConfig,
+} from '@jce/firebase';
+import {
+  AboutDeveloperCard,
   EmptyState,
   ErrorBanner,
   JCE_COLORS,
@@ -32,6 +39,7 @@ import { summarizeTrips } from '../utils/adminMetrics';
 import { AnalyticsExportScreen } from './AnalyticsExportScreen';
 
 interface SystemLogsScreenProps {
+  adminUid: string;
   buses: BusTelemetry[];
   drivers: DriverProfile[];
   students: StudentProfile[];
@@ -39,6 +47,7 @@ interface SystemLogsScreenProps {
   dailyAnalytics: DailyBusAnalytics[];
   weeklyAnalytics: DailyBusAnalytics[];
   auditLogs: AuditLogEntry[];
+  feedbackList: FeedbackEntry[];
   systemConfig: SystemConfig;
   selectedTripBusId: string;
   onSelectTripBusId: (busId: string) => void;
@@ -48,12 +57,14 @@ interface SystemLogsScreenProps {
 }
 
 export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
+  adminUid,
   buses,
   drivers,
   students,
   recentTrips,
   weeklyAnalytics,
   auditLogs,
+  feedbackList,
   systemConfig,
   selectedTripBusId,
   onSelectTripBusId,
@@ -61,8 +72,10 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
   onUpdateSystemLocal,
   onLogAction,
 }) => {
-  const [subTab, setSubTab] = useState<'analytics' | 'trips' | 'config' | 'logs'>('analytics');
+  const [subTab, setSubTab] = useState<'analytics' | 'trips' | 'feedback' | 'config' | 'logs'>('analytics');
   const [announcement, setAnnouncement] = useState(systemConfig.announcement || '');
+  const [adminContactEmail, setAdminContactEmail] = useState(systemConfig.adminContactEmail || '');
+  const [adminContactPhone, setAdminContactPhone] = useState(systemConfig.adminContactPhone || '');
   const [allowGuest, setAllowGuest] = useState(
     systemConfig.allowGuestStudentTracking !== false
   );
@@ -80,6 +93,8 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
 
   useEffect(() => {
     setAnnouncement(systemConfig.announcement || '');
+    setAdminContactEmail(systemConfig.adminContactEmail || '');
+    setAdminContactPhone(systemConfig.adminContactPhone || '');
     setAllowGuest(systemConfig.allowGuestStudentTracking !== false);
     setMaintenance(Boolean(systemConfig.maintenanceMode));
     setLiveSec(String(Math.round((systemConfig.liveThresholdMs || 30000) / 1000)));
@@ -135,6 +150,8 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
     try {
       const updates: Partial<SystemConfig> = {
         announcement: announcement.trim(),
+        adminContactEmail: adminContactEmail.trim(),
+        adminContactPhone: adminContactPhone.trim(),
         allowGuestStudentTracking: allowGuest,
         maintenanceMode: maintenance,
         liveThresholdMs: liveMs,
@@ -151,13 +168,19 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
     }
   };
 
+  const openFeedbackCount = feedbackList.filter((f) => f.status === 'open').length;
+
   return (
     <View style={styles.root}>
       <View style={styles.subTabs}>
         {(
           [
-            { id: 'analytics', label: 'Analytics' },
+            { id: 'analytics', label: 'Stats' },
             { id: 'trips', label: 'Trips' },
+            {
+              id: 'feedback',
+              label: openFeedbackCount > 0 ? `Issues (${openFeedbackCount})` : 'Issues',
+            },
             { id: 'config', label: 'Config' },
             { id: 'logs', label: 'Logs' },
           ] as const
@@ -262,7 +285,52 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
               ))
             )}
           </>
+        ) : subTab === 'feedback' ? (
+          feedbackList.length === 0 ? (
+            <EmptyState
+              title="No Student Feedback Yet"
+              subtitle="Route issues, timing complaints, and app suggestions submitted by students appear here."
+            />
+          ) : (
+            feedbackList.map((item, idx) => (
+              <View key={item.id || `${item.uid}-${idx}`} style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>
+                    [{item.category}] {item.name}
+                  </Text>
+                  <Text style={styles.statusText}>
+                    {item.status.toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={styles.meta}>
+                  {item.usn ? `USN: ${item.usn} • ` : ''}
+                  {item.busId ? `Bus: ${item.busId} • ` : ''}
+                  {item.email || ''}
+                </Text>
+                <Text style={[styles.meta, { color: JCE_COLORS.textPrimary, fontWeight: '600' }]}>
+                  {item.message}
+                </Text>
+                <Text style={styles.time}>
+                  Submitted {item.createdAt ? formatRelativeTime(item.createdAt) : 'recently'}
+                </Text>
+                {item.status === 'open' && item.id ? (
+                  <JceButton
+                    title="Mark Resolved"
+                    variant="outline"
+                    onPress={async () => {
+                      if (!item.id) return;
+                      await resolveFeedbackEntry(item.id, adminUid);
+                      trackAppEvent('admin', 'complaint_resolved', '/feedback');
+                      await onLogAction('FEEDBACK_RESOLVED', item.id, item.name);
+                      setFeedback(`Marked feedback from ${item.name} as resolved.`);
+                    }}
+                  />
+                ) : null}
+              </View>
+            ))
+          )
         ) : subTab === 'config' ? (
+          <>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>SYSTEM CONFIGURATION</Text>
 
@@ -300,6 +368,30 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
 
             <View style={styles.rowGap}>
               <View style={{ flex: 1 }}>
+                <Text style={styles.label}>ADMIN CONTACT EMAIL</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="transport@jce.ac.in"
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  value={adminContactEmail}
+                  onChangeText={setAdminContactEmail}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>ADMIN HELPLINE PHONE</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="+91 831..."
+                  keyboardType="phone-pad"
+                  value={adminContactPhone}
+                  onChangeText={setAdminContactPhone}
+                />
+              </View>
+            </View>
+
+            <View style={styles.rowGap}>
+              <View style={{ flex: 1 }}>
                 <Text style={styles.label}>LIVE THRESHOLD (SEC)</Text>
                 <TextInput
                   style={styles.input}
@@ -331,6 +423,8 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
               variant="danger"
             />
           </View>
+          <AboutDeveloperCard appLabel="JCE Fleet Admin" />
+          </>
         ) : auditLogs.length === 0 ? (
           <EmptyState
             title="No Audit Logs Yet"

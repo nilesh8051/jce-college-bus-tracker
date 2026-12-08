@@ -101,7 +101,8 @@ class StudentMapApp {
      */
     fetchDriverRecord(busId, driverUid) {
         const db = window.getDatabase ? window.getDatabase() : (typeof firebase !== 'undefined' ? firebase.database() : null);
-        if (!db || !driverUid) return;
+        const currentUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
+        if (!db || !driverUid || !currentUser || currentUser.uid !== driverUid) return;
 
         this.driverUidCache[driverUid] = { pending: true };
 

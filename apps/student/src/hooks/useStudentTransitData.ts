@@ -46,6 +46,7 @@ export function useStudentTransitData(
   const [isNetworkOnline, setIsNetworkOnline] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(Date.now());
   const [listenerVersion, setListenerVersion] = useState(0);
 
@@ -108,6 +109,7 @@ export function useStudentTransitData(
             setBusMap(merged);
             setIsLoading(false);
             setErrorMessage(null);
+            setLastSyncedAt(Date.now());
           },
           (err) => {
             setIsLoading(false);
@@ -230,6 +232,7 @@ export function useStudentTransitData(
     isConnected: isNetworkOnline && isFirebaseConnected,
     isLoading,
     errorMessage,
+    lastSyncedAt,
     nowMs,
     retryConnection,
   };

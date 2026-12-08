@@ -24,6 +24,8 @@ export async function startTripRecord(params: {
   driverUid: string;
   driverEmail: string;
   routeName?: string;
+  direction?: TripRecord['direction'];
+  startStopName?: string;
 }): Promise<TripRecord> {
   const db = getFirebaseDb();
   const listRef = ref(db, `trips/${params.busId}`);
@@ -37,6 +39,8 @@ export async function startTripRecord(params: {
     driverUid: params.driverUid,
     driverEmail: params.driverEmail,
     routeName: params.routeName || '',
+    direction: params.direction || 'to_campus',
+    startStopName: params.startStopName || '',
     startTime: now,
     endTime: null,
     durationMs: 0,

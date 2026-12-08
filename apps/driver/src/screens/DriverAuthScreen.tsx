@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { BusTelemetry, INITIAL_BUSES } from '@jce/common-services';
+import { BusTelemetry, INITIAL_BUSES, trackAppEvent } from '@jce/common-services';
 import {
   formatFirebaseAuthError,
   registerDriverRequest,
@@ -26,11 +26,26 @@ import {
   JceButton,
 } from '@jce/shared-ui';
 
-interface DriverAuthScreenProps {
-  buses?: BusTelemetry[];
+interface PendingDriverSummary {
+  name: string;
+  phone: string;
+  licenseId?: string;
+  busId: string;
+  email: string;
+  registeredAt: number;
 }
 
-export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({ buses }) => {
+interface DriverAuthScreenProps {
+  buses?: BusTelemetry[];
+  adminContactEmail?: string;
+  adminContactPhone?: string;
+}
+
+export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
+  buses,
+  adminContactEmail,
+  adminContactPhone,
+}) => {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -42,6 +57,8 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({ buses }) => 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [pendingSummary, setPendingSummary] =
+    useState<PendingDriverSummary | null>(null);
 
   const busOptions =
     buses && buses.length > 0
@@ -82,9 +99,10 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({ buses }) => 
     try {
       if (mode === 'login') {
         await signInWithEmail(email, password);
+        trackAppEvent('driver', 'login_success', '/auth');
       } else if (mode === 'register') {
         const selectedBus = busOptions.find((b) => b.id === busId);
-        await registerDriverRequest({
+        const created = await registerDriverRequest({
           name,
           email,
           password,
@@ -93,16 +111,101 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({ buses }) => 
           busId,
           route: selectedBus?.route || '',
         });
+        trackAppEvent('driver', 'registration_submitted', '/register');
+        setPendingSummary({
+          name: created.name,
+          phone: created.phone || phone,
+          licenseId: created.licenseId,
+          busId: created.busId || busId,
+          email: created.email,
+          registeredAt: created.createdAt || Date.now(),
+        });
       } else {
         await sendPasswordReset(email);
+        trackAppEvent('driver', 'password_reset', '/auth');
         setInfo('Password reset instructions sent to your email.');
       }
+    } catch (err) {
+      if (mode === 'login') trackAppEvent('driver', 'login_failure', '/auth');
+      setError(formatFirebaseAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCheckApproval = async () => {
+    if (!pendingSummary || !password) {
+      setPendingSummary(null);
+      setMode('login');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      await signInWithEmail(pendingSummary.email, password);
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
       setLoading(false);
     }
   };
+
+  if (pendingSummary) {
+    return (
+      <ScrollView style={styles.root} contentContainerStyle={styles.scroll}>
+        <View style={styles.brandHeader}>
+          <View style={styles.logoFrame}>
+            <Image source={JCE_ASSETS.logo} style={styles.logo} resizeMode="contain" />
+          </View>
+          <Text style={styles.title}>JCE COLLEGE BUS TRACKER</Text>
+          <Text style={styles.tagline}>CONNECT • TRACK • ARRIVE</Text>
+        </View>
+        <View style={styles.card}>
+          <Text style={styles.waitBadge}>WAITING FOR ADMIN APPROVAL</Text>
+          <Text style={styles.cardTitle}>Registration Submitted Successfully!</Text>
+          <Text style={styles.cardSub}>
+            Your driver registration is pending approval from the JCE Fleet
+            Administrator. You cannot start trips until approved and assigned to
+            your authorized route(s).
+          </Text>
+          {error ? <ErrorBanner message={error} tone="error" /> : null}
+          <View style={styles.summaryBox}>
+            <Text style={styles.summaryLine}>Driver Name: {pendingSummary.name}</Text>
+            <Text style={styles.summaryLine}>Mobile: {pendingSummary.phone}</Text>
+            {pendingSummary.licenseId ? (
+              <Text style={styles.summaryLine}>License / ID: {pendingSummary.licenseId}</Text>
+            ) : null}
+            <Text style={styles.summaryLine}>Requested Bus: {pendingSummary.busId}</Text>
+            <Text style={styles.summaryLine}>
+              Submitted On: {new Date(pendingSummary.registeredAt).toLocaleString()}
+            </Text>
+          </View>
+          {adminContactEmail || adminContactPhone ? (
+            <View style={styles.summaryBox}>
+              <Text style={styles.summaryLine}>
+                Admin Contact:{' '}
+                {[adminContactEmail, adminContactPhone].filter(Boolean).join(' • ')}
+              </Text>
+            </View>
+          ) : null}
+          <JceButton
+            title="Check Approval Status"
+            onPress={handleCheckApproval}
+            loading={loading}
+            variant="primary"
+          />
+          <JceButton
+            title="Go to Driver Sign In"
+            onPress={() => {
+              setPendingSummary(null);
+              setMode('login');
+            }}
+            variant="outline"
+          />
+        </View>
+      </ScrollView>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -498,5 +601,28 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 12,
     color: JCE_COLORS.darkMuted,
+  },
+  waitBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(245, 169, 0, 0.2)',
+    color: JCE_COLORS.goldBright,
+    fontSize: 11,
+    fontWeight: '800',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: JCE_RADII.full,
+  },
+  summaryBox: {
+    backgroundColor: JCE_COLORS.darkElevated,
+    borderRadius: JCE_RADII.md,
+    padding: JCE_SPACING.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    gap: 4,
+  },
+  summaryLine: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: JCE_COLORS.darkText,
   },
 });

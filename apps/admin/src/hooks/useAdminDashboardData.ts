@@ -7,6 +7,7 @@ import {
   BusTelemetry,
   DailyBusAnalytics,
   DriverProfile,
+  FeedbackEntry,
   INITIAL_ROUTES,
   RouteDefinition,
   StudentProfile,
@@ -22,6 +23,7 @@ import {
   fetchTripsForBus,
   formatUtcDateKey,
   subscribeToAllDrivers,
+  subscribeToAllFeedback,
   subscribeToAllStudents,
   subscribeToAuditLogs,
   subscribeToBuses,
@@ -37,11 +39,13 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [routesMap, setRoutesMap] = useState<Record<string, RouteDefinition>>(INITIAL_ROUTES);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [feedbackList, setFeedbackList] = useState<FeedbackEntry[]>([]);
   const [dailyAnalytics, setDailyAnalytics] = useState<DailyBusAnalytics[]>([]);
   const [weeklyAnalytics, setWeeklyAnalytics] = useState<DailyBusAnalytics[]>([]);
   const [recentTrips, setRecentTrips] = useState<TripRecord[]>([]);
   const [systemConfig, setSystemConfig] = useState<SystemConfig>(DEFAULT_SYSTEM_CONFIG);
   const [isConnected, setIsConnected] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
@@ -103,6 +107,7 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
         subscribeToBuses(
           (merged) => {
             setBusMap(merged);
+            setLastSyncedAt(Date.now());
             setLoading(false);
           },
           (err) => {
@@ -112,6 +117,7 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
         ),
         subscribeToAllDrivers(setDrivers, (err) => setError(err.message)),
         subscribeToAllStudents(setStudents, (err) => setError(err.message)),
+        subscribeToAllFeedback(setFeedbackList, (err) => setError(err.message)),
         subscribeToRoutes(setRoutesMap, (err) => setError(err.message)),
         subscribeToAuditLogs(40, setAuditLogs, (err) => setError(err.message)),
         subscribeToSystemConfig(setSystemConfig, (err) => setError(err.message)),
@@ -175,12 +181,14 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
     students,
     routesMap,
     auditLogs,
+    feedbackList,
     dailyAnalytics,
     weeklyAnalytics,
     recentTrips,
     systemConfig,
     setSystemConfig,
     isConnected,
+    lastSyncedAt,
     loading,
     error,
     nowMs,

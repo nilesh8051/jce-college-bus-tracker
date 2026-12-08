@@ -7,6 +7,7 @@ interface BrandHeaderProps {
   subtitle?: string;
   dark?: boolean;
   isConnected?: boolean;
+  lastSyncedAt?: number | null;
   rightSlot?: React.ReactNode;
 }
 
@@ -15,8 +16,16 @@ export const BrandHeader: React.FC<BrandHeaderProps> = ({
   subtitle = 'CONNECT • TRACK • ARRIVE',
   dark = false,
   isConnected,
+  lastSyncedAt,
   rightSlot,
 }) => {
+  const syncLabel = lastSyncedAt
+    ? `Synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })}`
+    : null;
   return (
     <View style={[styles.container, dark ? styles.containerDark : styles.containerLight]}>
       <View style={styles.topRow}>
@@ -52,6 +61,11 @@ export const BrandHeader: React.FC<BrandHeaderProps> = ({
           <Text style={[styles.stripText, dark && styles.stripTextDark]}>
             {isConnected ? 'TRANSPORT NETWORK ONLINE' : 'OFFLINE — RECONNECTING TO FIREBASE'}
           </Text>
+          {syncLabel ? (
+            <Text style={[styles.syncTime, dark && styles.syncTimeDark]}>
+              • {syncLabel}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -157,5 +171,14 @@ const styles = StyleSheet.create({
   },
   stripTextDark: {
     color: JCE_COLORS.darkText,
+  },
+  syncTime: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: JCE_COLORS.textMuted,
+    marginLeft: 'auto',
+  },
+  syncTimeDark: {
+    color: JCE_COLORS.darkMuted,
   },
 });

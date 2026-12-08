@@ -13,6 +13,7 @@ import {
   BusTelemetry,
   DriverProfile,
   StudentProfile,
+  trackAppEvent,
 } from '@jce/common-services';
 import {
   setDriverActiveStatus,
@@ -32,13 +33,17 @@ import {
 } from '@jce/shared-ui';
 
 interface PeopleScreenProps {
+  adminUid: string;
   buses: BusTelemetry[];
   drivers: DriverProfile[];
   students: StudentProfile[];
   onLogAction: (action: string, target: string, details?: string) => Promise<void>;
 }
 
+type StatusFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'suspended';
+
 export const PeopleScreen: React.FC<PeopleScreenProps> = ({
+  adminUid,
   buses,
   drivers,
   students,
@@ -46,9 +51,21 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<'students' | 'drivers'>('students');
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [togglingUid, setTogglingUid] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<{
+    kind: 'student' | 'driver';
+    uid: string;
+    name: string;
+    email: string;
+    reason: string;
+  } | null>(null);
+  const [detailUser, setDetailUser] = useState<{
+    kind: 'student' | 'driver';
+    record: StudentProfile | DriverProfile;
+  } | null>(null);
 
   const [editingDriver, setEditingDriver] = useState<{
     uid: string;
@@ -57,13 +74,41 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
     phone: string;
     busId: string;
     route: string;
+    authorizedRoutes: Record<string, boolean>;
     active: boolean;
   } | null>(null);
 
-  const pendingDrivers = drivers.filter((d) => d.approvalStatus === 'pending');
-  const otherDrivers = drivers.filter((d) => d.approvalStatus !== 'pending');
+  const matchesStatusFilter = (
+    approvalStatus: 'pending' | 'approved' | 'rejected' | undefined,
+    active: boolean
+  ) => {
+    if (statusFilter === 'all') return true;
+    if (statusFilter === 'pending') return approvalStatus === 'pending';
+    if (statusFilter === 'rejected') return approvalStatus === 'rejected';
+    if (statusFilter === 'suspended') {
+      return approvalStatus !== 'pending' && approvalStatus !== 'rejected' && !active;
+    }
+    return approvalStatus !== 'pending' && approvalStatus !== 'rejected' && active;
+  };
+
+  const filteredDrivers = drivers.filter((d) => {
+    if (!matchesStatusFilter(d.approvalStatus, d.active)) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      d.name.toLowerCase().includes(q) ||
+      d.email.toLowerCase().includes(q) ||
+      (d.busId || '').toLowerCase().includes(q) ||
+      (d.phone || '').toLowerCase().includes(q) ||
+      (d.licenseId || '').toLowerCase().includes(q)
+    );
+  });
+
+  const pendingDrivers = filteredDrivers.filter((d) => d.approvalStatus === 'pending');
+  const otherDrivers = filteredDrivers.filter((d) => d.approvalStatus !== 'pending');
 
   const filteredStudents = students.filter((s) => {
+    if (!matchesStatusFilter(s.approvalStatus, s.active)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -71,6 +116,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
       s.email.toLowerCase().includes(q) ||
       (s.usn || '').toLowerCase().includes(q) ||
       (s.branch || '').toLowerCase().includes(q) ||
+      (s.department || '').toLowerCase().includes(q) ||
       (s.phone || '').toLowerCase().includes(q) ||
       (s.preferredBusId || '').toLowerCase().includes(q)
     );
@@ -95,6 +141,11 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
       const busObj = buses.find((b) => b.busId === editingDriver.busId);
       const resolvedRoute = editingDriver.route.trim() || busObj?.route || '';
 
+      const finalAuthorized = {
+        ...editingDriver.authorizedRoutes,
+        [editingDriver.busId]: true,
+      };
+
       await upsertDriverProfile({
         uid: editingDriver.uid.trim(),
         name: editingDriver.name.trim() || 'Driver',
@@ -103,6 +154,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
         busId: editingDriver.busId,
         route: resolvedRoute,
         vehicleNumber: busObj?.vehicleNumber,
+        authorizedRoutes: finalAuthorized,
         role: 'driver',
         active: editingDriver.active,
         approvalStatus: editingDriver.active ? 'approved' : 'pending',
@@ -155,17 +207,21 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
           await setStudentApprovalStatus(s.uid, 'approved', true, {
             name: s.name,
             email: s.email,
+            adminUid,
           });
+          trackAppEvent('admin', 'student_approved', '/people');
           await onLogAction('STUDENT_APPROVED', s.uid, `${s.name} (${s.usn || s.email})`);
           setFeedback(`Approved ${s.name} — student login & tracking enabled.`);
         } else if (mode === 'reject') {
-          await setStudentApprovalStatus(s.uid, 'rejected', false, {
+          setRejectTarget({
+            kind: 'student',
+            uid: s.uid,
             name: s.name,
             email: s.email,
-            rejectionReason: 'Not verified as an authorized JCE student.',
+            reason: 'Not verified as an authorized JCE student.',
           });
-          await onLogAction('STUDENT_REJECTED', s.uid, s.email);
-          setFeedback(`Rejected ${s.name}'s registration request.`);
+          setTogglingUid(null);
+          return;
         } else {
           const nextActive = !s.active;
           await setStudentActiveStatus(s.uid, nextActive, {
@@ -204,11 +260,13 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
               Mobile: {s.phone || '--'} • Bus: {s.preferredBusId || 'BUS_01'}
             </Text>
           </View>
-          <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
-            <Text style={[styles.badgeText, { color: statusBadge.fg }]}>
-              {statusBadge.label}
-            </Text>
-          </View>
+          <TouchableOpacity onPress={() => setDetailUser({ kind: 'student', record: s })}>
+            <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
+              <Text style={[styles.badgeText, { color: statusBadge.fg }]}>
+                {statusBadge.label}
+              </Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.btnRow}>
@@ -320,7 +378,10 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                     await setDriverApprovalStatus(d.uid, 'approved', true, {
                       busId: targetBus,
                       route: d.route || busObj?.route || '',
+                      adminUid,
+                      authorizedRoutes: d.authorizedRoutes || { [targetBus]: true },
                     });
+                    trackAppEvent('admin', 'driver_approved', '/people');
                     await onLogAction(
                       'DRIVER_APPROVED',
                       d.uid,
@@ -348,6 +409,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                     phone: d.phone || '',
                     busId: d.busId || 'BUS_01',
                     route: d.route || '',
+                    authorizedRoutes: d.authorizedRoutes || { [d.busId || 'BUS_01']: true },
                     active: true,
                   })
                 }
@@ -358,20 +420,15 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                 <TouchableOpacity
                   disabled={isBusy}
                   style={styles.smallBtnDanger}
-                  onPress={async () => {
-                    setTogglingUid(d.uid);
-                    try {
-                      await setDriverApprovalStatus(d.uid, 'rejected', false, {
-                        rejectionReason: 'Declined by Fleet Administrator.',
-                      });
-                      await onLogAction('DRIVER_REJECTED', d.uid, d.email);
-                      setFeedback(`Rejected driver request for ${d.name}.`);
-                    } catch (err) {
-                      Alert.alert('Reject Failed', (err as Error).message);
-                    } finally {
-                      setTogglingUid(null);
-                    }
-                  }}
+                  onPress={() =>
+                    setRejectTarget({
+                      kind: 'driver',
+                      uid: d.uid,
+                      name: d.name,
+                      email: d.email,
+                      reason: 'Declined by Fleet Administrator.',
+                    })
+                  }
                 >
                   <Text style={styles.smallBtnDangerText}>Reject</Text>
                 </TouchableOpacity>
@@ -389,11 +446,18 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                     phone: d.phone || '',
                     busId: d.busId || 'BUS_01',
                     route: d.route || '',
+                    authorizedRoutes: d.authorizedRoutes || { [d.busId || 'BUS_01']: true },
                     active: d.active,
                   })
                 }
               >
-                <Text style={styles.smallBtnText}>Reassign / Edit</Text>
+                <Text style={styles.smallBtnText}>Reassign / Routes</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.smallBtnNeutral}
+                onPress={() => setDetailUser({ kind: 'driver', record: d })}
+              >
+                <Text style={styles.smallBtnNeutralText}>Details</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={d.active ? styles.smallBtnDanger : styles.smallBtnApprove}
@@ -476,15 +540,49 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
       >
         {feedback ? <ErrorBanner message={feedback} tone="warning" /> : null}
 
+        <TextInput
+          style={styles.searchInput}
+          placeholder={
+            subTab === 'students'
+              ? 'Search student by name, USN, branch, phone, email, bus...'
+              : 'Search driver by name, email, phone, bus, license...'
+          }
+          placeholderTextColor={JCE_COLORS.textMuted}
+          value={search}
+          onChangeText={setSearch}
+        />
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'pending', label: 'Pending' },
+              { id: 'approved', label: 'Approved' },
+              { id: 'rejected', label: 'Rejected' },
+              { id: 'suspended', label: 'Suspended' },
+            ] as const
+          ).map((f) => {
+            const active = statusFilter === f.id;
+            return (
+              <TouchableOpacity
+                key={f.id}
+                onPress={() => setStatusFilter(f.id)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
         {subTab === 'students' ? (
           <>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search student by name, USN, branch, phone, email, bus..."
-              placeholderTextColor={JCE_COLORS.textMuted}
-              value={search}
-              onChangeText={setSearch}
-            />
 
             {pendingStudents.length > 0 ? (
               <>
@@ -509,19 +607,21 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
           </>
         ) : (
           <>
-            <JceButton
+              <JceButton
               title="+ Bind / Add Driver UID to Bus"
-              onPress={() =>
+              onPress={() => {
+                const defaultBus = buses[0]?.busId || 'BUS_01';
                 setEditingDriver({
                   uid: '',
                   name: '',
                   email: '',
                   phone: '',
-                  busId: buses[0]?.busId || 'BUS_01',
+                  busId: defaultBus,
                   route: buses[0]?.route || '',
+                  authorizedRoutes: { [defaultBus]: true },
                   active: true,
-                })
-              }
+                });
+              }}
               variant="primary"
             />
 
@@ -623,6 +723,10 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                                 ...p,
                                 busId: b.busId,
                                 route: b.route || p.route,
+                                authorizedRoutes: {
+                                  ...p.authorizedRoutes,
+                                  [b.busId]: true,
+                                },
                               }
                             : p
                         )
@@ -636,6 +740,43 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                         ]}
                       >
                         {b.busId} ({b.route})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={styles.label}>AUTHORIZED ROUTES FOR THIS DRIVER</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsRow}
+              >
+                {buses.map((b) => {
+                  const allowed =
+                    Boolean(editingDriver?.authorizedRoutes?.[b.busId]) ||
+                    editingDriver?.busId === b.busId;
+                  return (
+                    <TouchableOpacity
+                      key={`auth-${b.busId}`}
+                      onPress={() =>
+                        setEditingDriver((p) => {
+                          if (!p) return p;
+                          if (b.busId === p.busId) return p;
+                          return {
+                            ...p,
+                            authorizedRoutes: {
+                              ...p.authorizedRoutes,
+                              [b.busId]: !Boolean(p.authorizedRoutes[b.busId]),
+                            },
+                          };
+                        })
+                      }
+                      style={[styles.chip, allowed && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipText, allowed && styles.chipTextActive]}>
+                        {allowed ? '✓ ' : ''}
+                        {b.busId}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -659,6 +800,127 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
               </View>
             </View>
           </ScrollView>
+        </View>
+      </Modal>
+
+      {/* Rejection Reason Modal */}
+      <Modal visible={Boolean(rejectTarget)} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { margin: 20 }]}>
+            <Text style={styles.name}>Reject Registration</Text>
+            <Text style={styles.hint}>
+              Provide a clear reason shown to {rejectTarget?.name}.
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={rejectTarget?.reason || ''}
+              onChangeText={(v) =>
+                setRejectTarget((p) => (p ? { ...p, reason: v } : p))
+              }
+              placeholder="Rejection reason"
+            />
+            <View style={styles.btnRow}>
+              <JceButton
+                title="Cancel"
+                onPress={() => setRejectTarget(null)}
+                variant="outline"
+                style={{ flex: 1 }}
+              />
+              <JceButton
+                title="Confirm Reject"
+                variant="danger"
+                style={{ flex: 1 }}
+                onPress={async () => {
+                  if (!rejectTarget) return;
+                  setTogglingUid(rejectTarget.uid);
+                  try {
+                    if (rejectTarget.kind === 'student') {
+                      await setStudentApprovalStatus(
+                        rejectTarget.uid,
+                        'rejected',
+                        false,
+                        {
+                          name: rejectTarget.name,
+                          email: rejectTarget.email,
+                          rejectionReason: rejectTarget.reason.trim(),
+                          adminUid,
+                        }
+                      );
+                      trackAppEvent('admin', 'student_rejected', '/people');
+                      await onLogAction(
+                        'STUDENT_REJECTED',
+                        rejectTarget.uid,
+                        rejectTarget.reason.trim()
+                      );
+                    } else {
+                      await setDriverApprovalStatus(
+                        rejectTarget.uid,
+                        'rejected',
+                        false,
+                        {
+                          rejectionReason: rejectTarget.reason.trim(),
+                          adminUid,
+                        }
+                      );
+                      trackAppEvent('admin', 'driver_rejected', '/people');
+                      await onLogAction(
+                        'DRIVER_REJECTED',
+                        rejectTarget.uid,
+                        rejectTarget.reason.trim()
+                      );
+                    }
+                    setFeedback(`Rejected ${rejectTarget.name}.`);
+                    setRejectTarget(null);
+                  } catch (err) {
+                    Alert.alert('Reject Failed', (err as Error).message);
+                  } finally {
+                    setTogglingUid(null);
+                  }
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Detailed Audit Profile Modal */}
+      <Modal visible={Boolean(detailUser)} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { margin: 20 }]}>
+            <Text style={styles.name}>
+              {detailUser?.record.name} ({detailUser?.kind.toUpperCase()})
+            </Text>
+            <Text style={styles.meta}>UID: {detailUser?.record.uid}</Text>
+            <Text style={styles.meta}>Email: {detailUser?.record.email}</Text>
+            <Text style={styles.meta}>Role: {detailUser?.record.role}</Text>
+            <Text style={styles.meta}>
+              Status: {detailUser?.record.approvalStatus || 'approved'} • Active:{' '}
+              {detailUser?.record.active ? 'true' : 'false'}
+            </Text>
+            {detailUser?.record.createdAt ? (
+              <Text style={styles.meta}>
+                Registered: {new Date(detailUser.record.createdAt).toLocaleString()}
+              </Text>
+            ) : null}
+            {detailUser?.record.approvedAt ? (
+              <Text style={styles.meta}>
+                Approved: {new Date(detailUser.record.approvedAt).toLocaleString()}
+                {detailUser.record.approvedBy
+                  ? ` by ${detailUser.record.approvedBy}`
+                  : ''}
+              </Text>
+            ) : null}
+            {detailUser?.record.rejectedAt ? (
+              <Text style={styles.meta}>
+                Rejected: {new Date(detailUser.record.rejectedAt).toLocaleString()}
+              </Text>
+            ) : null}
+            <JceButton
+              title="Close Details"
+              onPress={() => setDetailUser(null)}
+              variant="outline"
+            />
+          </View>
         </View>
       </Modal>
     </View>

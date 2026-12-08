@@ -1,7 +1,7 @@
 import { ApprovalStatus, StudentProfile } from '@jce/common-services';
 import { get, onValue, ref, set, update } from 'firebase/database';
-import { createAuthAccount } from './authService';
-import { getFirebaseDb } from './client';
+import { createAuthAccount, signOutUser } from './authService';
+import { getFirebaseAuth, getFirebaseDb } from './client';
 
 export async function registerStudentAccount(input: {
   name: string;
@@ -9,19 +9,24 @@ export async function registerStudentAccount(input: {
   password: string;
   usn?: string;
   phone?: string;
+  department?: string;
+  semester?: string;
   branch?: string;
   preferredBusId?: string;
   preferredStop?: string;
 }): Promise<StudentProfile> {
   const user = await createAuthAccount(input.email, input.password);
   const now = Date.now();
+  const cleanDept = input.department?.trim() || input.branch?.trim() || '';
   const profile: StudentProfile = {
     uid: user.uid,
     name: input.name.trim(),
-    email: input.email.trim().toLowerCase(),
+    email: (user.email || input.email).trim().toLowerCase(),
     usn: input.usn?.trim().toUpperCase() || '',
     phone: input.phone?.trim() || '',
-    branch: input.branch?.trim() || '',
+    department: cleanDept,
+    semester: input.semester?.trim() || '',
+    branch: cleanDept,
     preferredBusId: input.preferredBusId || 'BUS_01',
     preferredStop: input.preferredStop || '',
     role: 'student',
@@ -37,6 +42,8 @@ export async function registerStudentAccount(input: {
     email: profile.email,
     usn: profile.usn,
     phone: profile.phone,
+    department: profile.department,
+    semester: profile.semester,
     branch: profile.branch,
     preferredBusId: profile.preferredBusId,
     preferredStop: profile.preferredStop,
@@ -47,6 +54,9 @@ export async function registerStudentAccount(input: {
     updatedAt: now,
   });
 
+  // Immediately sign out so pending students cannot retain an active session on protected screens
+  await signOutUser().catch(() => {});
+
   return profile;
 }
 
@@ -56,19 +66,26 @@ function mapRawStudent(uid: string, val: Partial<StudentProfile>): StudentProfil
     rawStatus === 'pending' || rawStatus === 'approved' || rawStatus === 'rejected'
       ? rawStatus
       : 'approved';
+  const dept = val.department || val.branch || '';
   return {
     uid,
     name: val.name || 'JCE Student',
     email: val.email || '',
     usn: val.usn,
     phone: val.phone,
-    branch: val.branch,
+    department: dept,
+    semester: val.semester || '',
+    branch: val.branch || dept,
+    photoUrl: val.photoUrl || '',
     preferredBusId: val.preferredBusId,
     preferredStop: val.preferredStop,
     role: 'student',
     active: val.active !== false,
     approvalStatus: resolvedApproval,
     rejectionReason: val.rejectionReason,
+    approvedBy: val.approvedBy,
+    approvedAt: val.approvedAt,
+    rejectedAt: val.rejectedAt,
     createdAt: val.createdAt || 0,
     updatedAt: val.updatedAt,
   };
@@ -88,15 +105,58 @@ export async function updateStudentProfile(
   updates: Partial<
     Pick<
       StudentProfile,
-      'name' | 'usn' | 'phone' | 'branch' | 'preferredBusId' | 'preferredStop'
+      | 'name'
+      | 'usn'
+      | 'phone'
+      | 'department'
+      | 'semester'
+      | 'branch'
+      | 'photoUrl'
+      | 'preferredBusId'
+      | 'preferredStop'
     >
   >
 ): Promise<void> {
-  const db = getFirebaseDb();
-  await update(ref(db, `students/${uid}`), {
-    ...updates,
+  const auth = getFirebaseAuth();
+  if (!auth.currentUser || auth.currentUser.uid !== uid) {
+    throw new Error('Authentication session expired. Please sign in again to update your profile.');
+  }
+
+  const cleanPatch: Record<string, string | number> = {
     updatedAt: Date.now(),
-  });
+  };
+
+  if (typeof updates.name === 'string' && updates.name.trim()) {
+    cleanPatch.name = updates.name.trim().slice(0, 120);
+  }
+  if (typeof updates.usn === 'string') {
+    cleanPatch.usn = updates.usn.trim().toUpperCase().slice(0, 40);
+  }
+  if (typeof updates.phone === 'string') {
+    cleanPatch.phone = updates.phone.trim().slice(0, 30);
+  }
+  if (typeof updates.department === 'string') {
+    cleanPatch.department = updates.department.trim().slice(0, 60);
+    cleanPatch.branch = updates.department.trim().slice(0, 60);
+  } else if (typeof updates.branch === 'string') {
+    cleanPatch.branch = updates.branch.trim().slice(0, 60);
+    cleanPatch.department = updates.branch.trim().slice(0, 60);
+  }
+  if (typeof updates.semester === 'string') {
+    cleanPatch.semester = updates.semester.trim().slice(0, 20);
+  }
+  if (typeof updates.photoUrl === 'string') {
+    cleanPatch.photoUrl = updates.photoUrl.trim().slice(0, 400);
+  }
+  if (typeof updates.preferredBusId === 'string' && updates.preferredBusId.trim()) {
+    cleanPatch.preferredBusId = updates.preferredBusId.trim().slice(0, 40);
+  }
+  if (typeof updates.preferredStop === 'string') {
+    cleanPatch.preferredStop = updates.preferredStop.trim().slice(0, 100);
+  }
+
+  const db = getFirebaseDb();
+  await update(ref(db, `students/${uid}`), cleanPatch);
 }
 
 export function subscribeToAllStudents(
@@ -177,7 +237,12 @@ export async function setStudentApprovalStatus(
   uid: string,
   approvalStatus: ApprovalStatus,
   active: boolean,
-  fallback?: { name?: string; email?: string; rejectionReason?: string }
+  fallback?: {
+    name?: string;
+    email?: string;
+    rejectionReason?: string;
+    adminUid?: string;
+  }
 ): Promise<void> {
   const db = getFirebaseDb();
   const targetRef = ref(db, `students/${uid}`);
@@ -193,13 +258,24 @@ export async function setStudentApprovalStatus(
       ? String(existing.email).trim()
       : fallback?.email?.trim() || 'student@jce.ac.in';
 
+  const now = Date.now();
   await update(targetRef, {
     name: safeName,
     email: safeEmail,
     role: 'student',
     approvalStatus,
     active,
-    ...(fallback?.rejectionReason ? { rejectionReason: fallback.rejectionReason } : {}),
-    updatedAt: Date.now(),
+    ...(approvalStatus === 'approved'
+      ? { approvedBy: fallback?.adminUid || '', approvedAt: now }
+      : {}),
+    ...(approvalStatus === 'rejected'
+      ? {
+          rejectedAt: now,
+          rejectionReason:
+            fallback?.rejectionReason ||
+            'Not verified as an authorized JCE student.',
+        }
+      : {}),
+    updatedAt: now,
   });
 }

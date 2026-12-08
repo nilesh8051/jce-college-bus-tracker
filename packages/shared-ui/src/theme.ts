@@ -76,4 +76,7 @@ export const JCE_ASSETS = {
   brandLogo: require('../assets/jce-bus-tracker-logo.png'),
   collegeBus: require('../assets/college-bus.png'),
   busMarker: require('../assets/bus-marker.png'),
+  busTopLive: require('../assets/bus-top-live.png'),
+  busTopStale: require('../assets/bus-top-stale.png'),
+  busTopOffline: require('../assets/bus-top-offline.png'),
 };

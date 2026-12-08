@@ -6,8 +6,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
-import { StudentProfile } from '@jce/common-services';
+import { StudentProfile, trackAppEvent } from '@jce/common-services';
 import {
+  fetchStudentProfile,
   initFirebaseAuthForReactNative,
   signOutUser,
   subscribeToAuthState,
@@ -50,6 +51,7 @@ type StudentTab = 'map' | 'buses' | 'routes' | 'profile';
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [authReady, setAuthReady] = useState(false);
+  const [checkingApproval, setCheckingApproval] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
   const [isGuest, setIsGuest] = useState(false);
@@ -64,6 +66,7 @@ export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
+    trackAppEvent('student', 'app_opened', '/app');
 
     let unsubProfile: (() => void) | null = null;
     const unsubAuth = subscribeToAuthState((user) => {
@@ -127,6 +130,17 @@ export default function App() {
       studentProfile.active === false
   );
 
+  const handleRefreshApproval = async () => {
+    if (!authUser) return;
+    setCheckingApproval(true);
+    try {
+      const fresh = await fetchStudentProfile(authUser.uid);
+      setStudentProfile(fresh);
+    } finally {
+      setCheckingApproval(false);
+    }
+  };
+
   const handleSelectBusAndOpenMap = (busId: string) => {
     setSelectedBusId(busId);
     setActiveTab('map');
@@ -188,7 +202,33 @@ export default function App() {
                 <Text style={styles.detailLine}>
                   Email: {studentProfile?.email || authUser?.email}
                 </Text>
+                {studentProfile?.createdAt ? (
+                  <Text style={styles.detailLine}>
+                    Registered On:{' '}
+                    {new Date(studentProfile.createdAt).toLocaleString()}
+                  </Text>
+                ) : null}
               </View>
+              {transit.systemConfig.adminContactEmail ||
+              transit.systemConfig.adminContactPhone ? (
+                <View style={styles.detailSummaryBox}>
+                  <Text style={styles.detailLine}>
+                    Admin Contact:{' '}
+                    {[
+                      transit.systemConfig.adminContactEmail,
+                      transit.systemConfig.adminContactPhone,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </Text>
+                </View>
+              ) : null}
+              <JceButton
+                title="Refresh Approval Status"
+                onPress={handleRefreshApproval}
+                loading={checkingApproval}
+                variant="primary"
+              />
               <JceButton
                 title="Sign Out"
                 onPress={() => signOutUser()}
@@ -237,7 +277,12 @@ export default function App() {
           <StudentAuthScreen
             buses={transit.buses}
             allowGuest={transit.systemConfig.allowGuestStudentTracking === true}
-            onContinueAsGuest={() => setIsGuest(true)}
+            adminContactEmail={transit.systemConfig.adminContactEmail}
+            adminContactPhone={transit.systemConfig.adminContactPhone}
+            onContinueAsGuest={() => {
+              trackAppEvent('student', 'guest_mode_entered', '/auth');
+              setIsGuest(true);
+            }}
           />
         ) : (
           <View style={styles.appContainer}>
@@ -245,6 +290,7 @@ export default function App() {
               title="JCE COLLEGE BUS TRACKER"
               subtitle="CONNECT • TRACK • ARRIVE"
               isConnected={transit.isConnected}
+              lastSyncedAt={transit.lastSyncedAt}
             />
 
             <View style={styles.body}>

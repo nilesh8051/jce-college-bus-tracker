@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   BusTelemetry,
   calculateDistanceMeters,
@@ -11,6 +12,8 @@ import {
   RouteDefinition,
 } from '@jce/common-services';
 import { JCE_COLORS, JCE_RADII, JCE_SPACING, StatusChip } from '@jce/shared-ui';
+
+const FAV_STOPS_KEY = 'jce_student_fav_stops_v1';
 
 interface SelectedBusPanelProps {
   bus: BusTelemetry;
@@ -32,6 +35,28 @@ export const SelectedBusPanel: React.FC<SelectedBusPanelProps> = ({
   staleThresholdMs,
 }) => {
   const [stopsExpanded, setStopsExpanded] = useState(false);
+  const [favStops, setFavStops] = useState<string[]>([]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(FAV_STOPS_KEY)
+      .then((raw) => {
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setFavStops(parsed);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const toggleFavStop = (stopKey: string) => {
+    setFavStops((prev) => {
+      const next = prev.includes(stopKey)
+        ? prev.filter((k) => k !== stopKey)
+        : [...prev, stopKey];
+      AsyncStorage.setItem(FAV_STOPS_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
 
   const status = getCalculatedBusStatus(
     bus,
@@ -46,6 +71,7 @@ export const SelectedBusPanel: React.FC<SelectedBusPanelProps> = ({
       : '0 km/h';
 
   let distanceText = 'Locating...';
+  let etaText = '--';
   if (locationDenied) {
     distanceText = 'GPS Denied';
   } else if (!studentCoords) {
@@ -58,6 +84,14 @@ export const SelectedBusPanel: React.FC<SelectedBusPanelProps> = ({
       longitude: bus.longitude as number,
     });
     distanceText = formatDistance(meters);
+    if (
+      status === 'live' &&
+      typeof bus.speed === 'number' &&
+      bus.speed >= 5
+    ) {
+      const mins = Math.max(1, Math.round((meters / 1000 / bus.speed) * 60));
+      etaText = `~${mins} min`;
+    }
   }
 
   const stops = route?.stops || [];
@@ -66,7 +100,10 @@ export const SelectedBusPanel: React.FC<SelectedBusPanelProps> = ({
     <View style={styles.card}>
       <View style={styles.header}>
         <View style={styles.titleBlock}>
-          <Text style={styles.busName}>{bus.name || bus.busId}</Text>
+          <Text style={styles.busName}>
+            {bus.name || bus.busId}
+            {bus.vehicleNumber ? ` • ${bus.vehicleNumber}` : ''}
+          </Text>
           <Text style={styles.routeName}>{bus.route || route?.routeName || 'Assigned Route'}</Text>
         </View>
         <StatusChip status={status} />
@@ -79,7 +116,11 @@ export const SelectedBusPanel: React.FC<SelectedBusPanelProps> = ({
         </View>
         <View style={styles.metricBox}>
           <Text style={[styles.metricVal, styles.goldVal]}>{distanceText}</Text>
-          <Text style={styles.metricLabel}>DISTANCE TO YOU</Text>
+          <Text style={styles.metricLabel}>DISTANCE</Text>
+        </View>
+        <View style={styles.metricBox}>
+          <Text style={styles.metricVal}>{etaText}</Text>
+          <Text style={styles.metricLabel}>EST. ETA</Text>
         </View>
       </View>
 
@@ -100,6 +141,8 @@ export const SelectedBusPanel: React.FC<SelectedBusPanelProps> = ({
               {stops.map((stop, index) => {
                 const isFirst = index === 0;
                 const isLast = index === stops.length - 1;
+                const stopKey = `${bus.busId}:${stop.name}`;
+                const isFav = favStops.includes(stopKey);
                 return (
                   <View key={`${bus.busId}-${stop.order}`} style={styles.stopRow}>
                     <View
@@ -111,10 +154,18 @@ export const SelectedBusPanel: React.FC<SelectedBusPanelProps> = ({
                     />
                     <Text style={styles.stopOrder}>{stop.order}.</Text>
                     <Text
-                      style={[styles.stopName, isLast && styles.stopNameDest]}
+                      style={[styles.stopName, isLast && styles.stopNameDest, { flex: 1 }]}
                     >
                       {stop.name}
                     </Text>
+                    <TouchableOpacity
+                      onPress={() => toggleFavStop(stopKey)}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    >
+                      <Text style={{ fontSize: 15, color: isFav ? JCE_COLORS.goldDark : JCE_COLORS.textMuted }}>
+                        {isFav ? '★' : '☆'}
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 );
               })}

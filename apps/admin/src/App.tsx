@@ -5,7 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
-import { AdminProfile } from '@jce/common-services';
+import { AdminProfile, trackAppEvent } from '@jce/common-services';
 import {
   AdminVerificationResult,
   initFirebaseAuthForReactNative,
@@ -43,6 +43,7 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
         title="JCE FLEET ADMIN"
         subtitle="SUPER ADMIN CONTROL CENTER"
         isConnected={data.isConnected}
+        lastSyncedAt={data.lastSyncedAt}
       />
 
       {data.systemConfig.maintenanceMode ? (
@@ -82,6 +83,7 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
           />
         ) : activeTab === 'people' ? (
           <PeopleScreen
+            adminUid={admin.uid}
             buses={data.buses}
             drivers={data.drivers}
             students={data.students}
@@ -89,6 +91,7 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
           />
         ) : (
           <SystemLogsScreen
+            adminUid={admin.uid}
             buses={data.buses}
             drivers={data.drivers}
             students={data.students}
@@ -96,6 +99,7 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
             dailyAnalytics={data.dailyAnalytics}
             weeklyAnalytics={data.weeklyAnalytics}
             auditLogs={data.auditLogs}
+            feedbackList={data.feedbackList}
             systemConfig={data.systemConfig}
             selectedTripBusId={data.selectedTripBusId}
             onSelectTripBusId={data.setSelectedTripBusId}
@@ -148,6 +152,7 @@ export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
+    trackAppEvent('admin', 'app_opened', '/app');
     const unsub = subscribeToAuthState(async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {

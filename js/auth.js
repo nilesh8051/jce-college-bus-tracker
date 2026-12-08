@@ -264,7 +264,32 @@ class AuthService {
 
             if (snapshot.exists()) {
                 const driverData = snapshot.val();
-                
+
+                // Enforce admin approval status before allowing driver access
+                if (driverData && driverData.approvalStatus === "pending") {
+                    return {
+                        busId: null,
+                        name: driverData.name || null,
+                        route: null,
+                        isRegisteredInDb: false,
+                        registrationStatus: "PENDING_APPROVAL",
+                        registrationError: "Your driver registration is pending approval by the JCE Fleet Administrator.",
+                        errorType: "PENDING_APPROVAL"
+                    };
+                }
+
+                if (driverData && driverData.approvalStatus === "rejected") {
+                    return {
+                        busId: null,
+                        name: driverData.name || null,
+                        route: null,
+                        isRegisteredInDb: false,
+                        registrationStatus: "REJECTED_DRIVER",
+                        registrationError: driverData.rejectionReason || "Your driver registration request was declined by the Fleet Administrator.",
+                        errorType: "REJECTED_DRIVER"
+                    };
+                }
+
                 // Check if account is deactivated
                 if (driverData && driverData.active === false) {
                     return {
@@ -292,6 +317,7 @@ class AuthService {
 
                     return {
                         busId: assignedBusId,
+                        authorizedRoutes: driverData.authorizedRoutes || { [assignedBusId]: true },
                         name: displayName,
                         route: assignedRoute,
                         isRegisteredInDb: true,

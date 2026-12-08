@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { BusTelemetry, INITIAL_BUSES } from '@jce/common-services';
+import { BusTelemetry, INITIAL_BUSES, trackAppEvent } from '@jce/common-services';
 import {
   formatFirebaseAuthError,
   registerStudentAccount,
@@ -38,15 +38,31 @@ const JCE_BRANCHES = [
   'OTHER',
 ];
 
+const JCE_SEMESTERS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
+
+interface PendingRegistrationSummary {
+  name: string;
+  usn: string;
+  branch: string;
+  semester: string;
+  preferredBusId: string;
+  email: string;
+  registeredAt: number;
+}
+
 interface StudentAuthScreenProps {
   buses?: BusTelemetry[];
   allowGuest: boolean;
+  adminContactEmail?: string;
+  adminContactPhone?: string;
   onContinueAsGuest: () => void;
 }
 
 export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
   buses,
   allowGuest,
+  adminContactEmail,
+  adminContactPhone,
   onContinueAsGuest,
 }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
@@ -54,6 +70,7 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
   const [usn, setUsn] = useState('');
   const [phone, setPhone] = useState('');
   const [branch, setBranch] = useState('CSE');
+  const [semester, setSemester] = useState('1st');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [preferredBusId, setPreferredBusId] = useState('BUS_01');
@@ -61,6 +78,8 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [pendingSummary, setPendingSummary] =
+    useState<PendingRegistrationSummary | null>(null);
 
   const busOptions =
     buses && buses.length > 0
@@ -105,26 +124,136 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
     try {
       if (mode === 'login') {
         await signInWithEmail(email, password);
+        trackAppEvent('student', 'login_success', '/auth');
       } else if (mode === 'register') {
-        await registerStudentAccount({
+        const created = await registerStudentAccount({
           name,
           email,
           password,
           usn,
           phone,
           branch,
+          department: branch,
+          semester,
           preferredBusId,
+        });
+        trackAppEvent('student', 'registration_submitted', '/register');
+        setPendingSummary({
+          name: created.name,
+          usn: created.usn || usn.trim().toUpperCase(),
+          branch: created.branch || branch,
+          semester,
+          preferredBusId: created.preferredBusId || preferredBusId,
+          email: created.email,
+          registeredAt: created.createdAt || Date.now(),
         });
       } else {
         await sendPasswordReset(email);
+        trackAppEvent('student', 'password_reset', '/auth');
         setInfo('Password reset link sent to your email.');
       }
+    } catch (err) {
+      if (mode === 'login') {
+        trackAppEvent('student', 'login_failure', '/auth');
+      }
+      setError(formatFirebaseAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCheckApprovalStatus = async () => {
+    if (!pendingSummary || !password) {
+      setPendingSummary(null);
+      setMode('login');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setInfo(null);
+    try {
+      await signInWithEmail(pendingSummary.email, password);
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
       setLoading(false);
     }
   };
+
+  if (pendingSummary) {
+    return (
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={styles.scroll}
+      >
+        <View style={styles.brandBlock}>
+          <View style={styles.logoFrame}>
+            <Image source={JCE_ASSETS.logo} style={styles.logo} resizeMode="contain" />
+          </View>
+          <Text style={styles.brandTitle}>JCE COLLEGE BUS TRACKER</Text>
+          <Text style={styles.brandSub}>CONNECT • TRACK • ARRIVE</Text>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.pendingBadge}>
+            <Text style={styles.pendingBadgeText}>STATUS: PENDING APPROVAL</Text>
+          </View>
+          <Text style={styles.pendingTitle}>
+            Registration Submitted Successfully!
+          </Text>
+          <Text style={styles.pendingBody}>
+            Your registration has been received and is currently awaiting
+            approval from the JCE Transport Administrator. You will be able to
+            access your account once your registration is approved.
+          </Text>
+
+          {error ? <ErrorBanner message={error} tone="error" /> : null}
+
+          <View style={styles.summaryBox}>
+            <Text style={styles.summaryLine}>Student Name: {pendingSummary.name}</Text>
+            <Text style={styles.summaryLine}>USN: {pendingSummary.usn}</Text>
+            <Text style={styles.summaryLine}>
+              Department &amp; Sem: {pendingSummary.branch} • {pendingSummary.semester} Sem
+            </Text>
+            <Text style={styles.summaryLine}>
+              Preferred Bus: {pendingSummary.preferredBusId}
+            </Text>
+            <Text style={styles.summaryLine}>
+              Registered On:{' '}
+              {new Date(pendingSummary.registeredAt).toLocaleString()}
+            </Text>
+          </View>
+
+          {adminContactEmail || adminContactPhone ? (
+            <View style={styles.contactBox}>
+              <Text style={styles.contactTitle}>JCE Transport Administrator</Text>
+              {adminContactEmail ? (
+                <Text style={styles.contactLine}>Email: {adminContactEmail}</Text>
+              ) : null}
+              {adminContactPhone ? (
+                <Text style={styles.contactLine}>Phone: {adminContactPhone}</Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          <JceButton
+            title="Check Approval Status"
+            onPress={handleCheckApprovalStatus}
+            loading={loading}
+            variant="primary"
+          />
+          <JceButton
+            title="Go to Sign In"
+            onPress={() => {
+              setPendingSummary(null);
+              setMode('login');
+            }}
+            variant="outline"
+          />
+        </View>
+      </ScrollView>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -244,6 +373,33 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
                         ]}
                       >
                         {br}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={styles.label}>SEMESTER *</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.busChipsRow}
+              >
+                {JCE_SEMESTERS.map((sem) => {
+                  const active = semester === sem;
+                  return (
+                    <TouchableOpacity
+                      key={sem}
+                      onPress={() => setSemester(sem)}
+                      style={[styles.busChip, active && styles.busChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.busChipText,
+                          active && styles.busChipTextActive,
+                        ]}
+                      >
+                        {sem}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -542,5 +698,59 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: JCE_COLORS.textMuted,
+  },
+  pendingBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: JCE_COLORS.staleBg,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: JCE_RADII.full,
+  },
+  pendingBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: JCE_COLORS.staleText,
+  },
+  pendingTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
+  pendingBody: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: JCE_COLORS.textSecondary,
+  },
+  summaryBox: {
+    backgroundColor: JCE_COLORS.bgSubtle,
+    borderRadius: JCE_RADII.md,
+    padding: JCE_SPACING.md,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+  },
+  summaryLine: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: JCE_COLORS.navy,
+  },
+  contactBox: {
+    backgroundColor: JCE_COLORS.blueSubtle,
+    borderRadius: JCE_RADII.md,
+    padding: JCE_SPACING.md,
+    gap: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(30, 64, 175, 0.2)',
+  },
+  contactTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: JCE_COLORS.blue,
+    letterSpacing: 0.5,
+  },
+  contactLine: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: JCE_COLORS.navy,
   },
 });

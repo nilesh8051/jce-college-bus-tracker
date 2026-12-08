@@ -1,7 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import {
+  BusFreshnessStatus,
   BusTelemetry,
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
@@ -35,8 +36,23 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
 }) => {
   const cameraRef = useRef<MapLibreGL.CameraRef>(null);
   const [selectedId, setSelectedId] = useState(buses[0]?.busId || 'BUS_01');
+  const [statusFilter, setStatusFilter] = useState<'all' | BusFreshnessStatus>('all');
   const animatedBuses = useSmoothAnimatedBuses(buses, 2850);
-  const selectedBus = buses.find((b) => b.busId === selectedId) || buses[0];
+  const filteredBuses = useMemo(() => {
+    if (statusFilter === 'all') return buses;
+    return buses.filter(
+      (b) =>
+        getCalculatedBusStatus(
+          b,
+          nowMs,
+          systemConfig.liveThresholdMs,
+          systemConfig.staleThresholdMs
+        ) === statusFilter
+    );
+  }, [buses, statusFilter, nowMs, systemConfig.liveThresholdMs, systemConfig.staleThresholdMs]);
+
+  const selectedBus =
+    buses.find((b) => b.busId === selectedId) || filteredBuses[0] || buses[0];
 
   const focusBus = (bus: BusTelemetry) => {
     setSelectedId(bus.busId);
@@ -60,42 +76,111 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
   const fleetGeoJson = useMemo<GeoJSON.FeatureCollection<GeoJSON.Point>>(
     () => ({
       type: 'FeatureCollection',
-      features: animatedBuses.map((item) => {
-        const st = getCalculatedBusStatus(
-          item.bus,
-          nowMs,
-          systemConfig.liveThresholdMs,
-          systemConfig.staleThresholdMs
-        );
-        const color =
-          st === 'live'
-            ? JCE_COLORS.live
-            : st === 'stale'
-            ? JCE_COLORS.stale
-            : JCE_COLORS.offline;
-        return {
-          type: 'Feature',
-          id: item.bus.busId,
-          geometry: {
-            type: 'Point',
-            coordinates: [item.longitude, item.latitude],
-          },
-          properties: {
-            busId: item.bus.busId,
-            label: item.bus.busId.replace('_', ' '),
-            status: st,
-            color,
-            isSelected: item.bus.busId === selectedId ? 1 : 0,
-            heading: item.heading,
-          },
-        };
-      }),
+      features: animatedBuses
+        .filter((item) => {
+          if (statusFilter === 'all') return true;
+          return (
+            getCalculatedBusStatus(
+              item.bus,
+              nowMs,
+              systemConfig.liveThresholdMs,
+              systemConfig.staleThresholdMs
+            ) === statusFilter
+          );
+        })
+        .map((item) => {
+          const st = getCalculatedBusStatus(
+            item.bus,
+            nowMs,
+            systemConfig.liveThresholdMs,
+            systemConfig.staleThresholdMs
+          );
+          const color =
+            st === 'live'
+              ? JCE_COLORS.live
+              : st === 'stale'
+              ? JCE_COLORS.stale
+              : JCE_COLORS.offline;
+          return {
+            type: 'Feature',
+            id: item.bus.busId,
+            geometry: {
+              type: 'Point',
+              coordinates: [item.longitude, item.latitude],
+            },
+            properties: {
+              busId: item.bus.busId,
+              label: item.bus.busId.replace('_', ' '),
+              status: st,
+              color,
+              isSelected: item.bus.busId === selectedId ? 1 : 0,
+              heading: item.heading,
+            },
+          };
+        }),
     }),
-    [animatedBuses, nowMs, systemConfig.liveThresholdMs, systemConfig.staleThresholdMs, selectedId]
+    [
+      animatedBuses,
+      statusFilter,
+      nowMs,
+      systemConfig.liveThresholdMs,
+      systemConfig.staleThresholdMs,
+      selectedId,
+    ]
   );
 
   return (
     <View style={styles.root}>
+      {/* Fleet Filter Strip */}
+      <View style={styles.filterStrip}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+        >
+          {(
+            [
+              { id: 'all', label: `ALL (${buses.length})` },
+              { id: 'live', label: 'LIVE' },
+              { id: 'stale', label: 'DELAYED' },
+              { id: 'offline', label: 'OFFLINE' },
+            ] as const
+          ).map((f) => {
+            const active = statusFilter === f.id;
+            return (
+              <TouchableOpacity
+                key={f.id}
+                onPress={() => setStatusFilter(f.id)}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+              >
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+          {filteredBuses.map((b) => {
+            const active = b.busId === selectedId;
+            return (
+              <TouchableOpacity
+                key={b.busId}
+                onPress={() => focusBus(b)}
+                style={[styles.busQuickChip, active && styles.busQuickChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.busQuickText,
+                    active && styles.busQuickTextActive,
+                  ]}
+                >
+                  {b.busId.replace('_', ' ')}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
       <View style={styles.mapWrap}>
         <MapLibreGL.MapView
           style={styles.map}
@@ -104,7 +189,13 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
           attributionEnabled={true}
           preferredFramesPerSecond={60}
         >
-          <MapLibreGL.Images images={{ 'jce-bus-marker': JCE_ASSETS.busMarker }} />
+          <MapLibreGL.Images
+            images={{
+              'bus-top-live': JCE_ASSETS.busTopLive,
+              'bus-top-stale': JCE_ASSETS.busTopStale,
+              'bus-top-offline': JCE_ASSETS.busTopOffline,
+            }}
+          />
 
           <MapLibreGL.Camera
             ref={cameraRef}
@@ -134,24 +225,22 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
               }
             }}
           >
-            <MapLibreGL.CircleLayer
-              id="admin-fleet-halo"
-              style={{
-                circleRadius: ['case', ['==', ['get', 'isSelected'], 1], 26, 20],
-                circleColor: ['get', 'color'],
-                circleOpacity: ['case', ['==', ['get', 'status'], 'live'], 0.28, 0.14],
-                circleStrokeWidth: ['case', ['==', ['get', 'isSelected'], 1], 2.5, 1.5],
-                circleStrokeColor: ['get', 'color'],
-                circlePitchAlignment: 'viewport',
-              }}
-            />
             <MapLibreGL.SymbolLayer
               id="admin-fleet-bus-icon"
               style={{
-                iconImage: 'jce-bus-marker',
-                iconSize: ['case', ['==', ['get', 'isSelected'], 1], 0.34, 0.27],
-                iconRotationAlignment: 'viewport',
-                iconPitchAlignment: 'viewport',
+                iconImage: [
+                  'match',
+                  ['get', 'status'],
+                  'live',
+                  'bus-top-live',
+                  'stale',
+                  'bus-top-stale',
+                  'bus-top-offline',
+                ],
+                iconSize: ['case', ['==', ['get', 'isSelected'], 1], 0.56, 0.45],
+                iconRotate: ['get', 'heading'],
+                iconRotationAlignment: 'map',
+                iconPitchAlignment: 'map',
                 iconAllowOverlap: true,
                 iconIgnorePlacement: true,
               }}
@@ -162,7 +251,7 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
                 textField: ['get', 'label'],
                 textFont: ['Noto Sans Bold'],
                 textSize: 11,
-                textOffset: [0, 2.0],
+                textOffset: [0, 2.3],
                 textColor: JCE_COLORS.textPrimary,
                 textHaloColor: JCE_COLORS.white,
                 textHaloWidth: 2,
@@ -302,5 +391,56 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: JCE_COLORS.textSecondary,
+  },
+  filterStrip: {
+    backgroundColor: JCE_COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: JCE_COLORS.borderLight,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  filterRow: {
+    gap: 6,
+    alignItems: 'center',
+  },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: JCE_RADII.full,
+    backgroundColor: JCE_COLORS.bgSubtle,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+  },
+  filterChipActive: {
+    backgroundColor: JCE_COLORS.navy,
+    borderColor: JCE_COLORS.navy,
+  },
+  filterText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: JCE_COLORS.textSecondary,
+  },
+  filterTextActive: {
+    color: JCE_COLORS.gold,
+  },
+  busQuickChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: JCE_RADII.full,
+    backgroundColor: JCE_COLORS.blueSubtle,
+    borderWidth: 1,
+    borderColor: 'rgba(30, 64, 175, 0.2)',
+  },
+  busQuickChipActive: {
+    backgroundColor: JCE_COLORS.blue,
+    borderColor: JCE_COLORS.blue,
+  },
+  busQuickText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: JCE_COLORS.blue,
+  },
+  busQuickTextActive: {
+    color: JCE_COLORS.white,
   },
 });

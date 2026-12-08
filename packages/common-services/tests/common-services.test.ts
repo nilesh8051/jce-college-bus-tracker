@@ -16,6 +16,7 @@ import {
   JCE_CAMPUS_COORDS,
   MemoryQueueStorage,
   OfflineGpsQueue,
+  sanitizeAnalyticsData,
   sortBusesByPriority,
   speedMsToKmh,
   stabilizeGpsFix,
@@ -291,4 +292,40 @@ test('stabilizeGpsFix, calculateBearingDegrees, and 3s heartbeat prevent station
   );
   assert.equal(threeSecHeartbeat.shouldTransmit, true);
   assert.equal(threeSecHeartbeat.reason, 'HEARTBEAT');
+});
+
+test('calculateBearingDegrees aligns cleanly with N(0), E(90), S(180), W(270)', () => {
+  const origin = { latitude: 15.8000, longitude: 74.5000 };
+  const north = { latitude: 15.8050, longitude: 74.5000 };
+  const east = { latitude: 15.8000, longitude: 74.5050 };
+  const south = { latitude: 15.7950, longitude: 74.5000 };
+  const west = { latitude: 15.8000, longitude: 74.4950 };
+
+  assert.equal(calculateBearingDegrees(origin, north), 0);
+  assert.equal(calculateBearingDegrees(origin, east), 90);
+  assert.equal(calculateBearingDegrees(origin, south), 180);
+  assert.equal(calculateBearingDegrees(origin, west), 270);
+});
+
+test('sanitizeAnalyticsData enforces app separation and strips PII & GPS', () => {
+  const clean = sanitizeAnalyticsData('student', {
+    busId: 'BUS_01',
+    email: 'nilesh@jce.ac.in',
+    phone: '9999999999',
+    usn: '2JI23CS045',
+    latitude: 15.79,
+    longitude: 74.47,
+    name: 'Nilesh',
+    category: 'Route',
+  });
+
+  assert.equal(clean.app, 'student');
+  assert.equal(clean.busId, 'BUS_01');
+  assert.equal(clean.category, 'Route');
+  assert.equal(clean.email, undefined);
+  assert.equal(clean.phone, undefined);
+  assert.equal(clean.usn, undefined);
+  assert.equal(clean.latitude, undefined);
+  assert.equal(clean.longitude, undefined);
+  assert.equal(clean.name, undefined);
 });

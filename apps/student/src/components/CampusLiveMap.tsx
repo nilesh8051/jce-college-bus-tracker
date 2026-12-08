@@ -194,7 +194,13 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
           }
         }}
       >
-        <MapLibreGL.Images images={{ 'jce-bus-marker': JCE_ASSETS.busMarker }} />
+        <MapLibreGL.Images
+          images={{
+            'bus-top-live': JCE_ASSETS.busTopLive,
+            'bus-top-stale': JCE_ASSETS.busTopStale,
+            'bus-top-offline': JCE_ASSETS.busTopOffline,
+          }}
+        />
 
         <MapLibreGL.Camera
           ref={cameraRef}
@@ -239,7 +245,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
           </MapLibreGL.PointAnnotation>
         ) : null}
 
-        {/* Smooth 60fps OpenGL Fleet Bus Markers with Directional Heading */}
+        {/* Smooth 60fps OpenGL Fleet Bus Markers with Directional Heading (no circular surround) */}
         <MapLibreGL.ShapeSource
           id="student-buses-source"
           shape={busesGeoJson}
@@ -250,44 +256,27 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
             }
           }}
         >
-          <MapLibreGL.CircleLayer
-            id="student-buses-halo"
-            style={{
-              circleRadius: [
-                'case',
-                ['==', ['get', 'isSelected'], 1],
-                26,
-                20,
-              ],
-              circleColor: ['get', 'color'],
-              circleOpacity: [
-                'case',
-                ['==', ['get', 'status'], 'live'],
-                0.28,
-                0.14,
-              ],
-              circleStrokeWidth: [
-                'case',
-                ['==', ['get', 'isSelected'], 1],
-                2.5,
-                1.5,
-              ],
-              circleStrokeColor: ['get', 'color'],
-              circlePitchAlignment: 'viewport',
-            }}
-          />
           <MapLibreGL.SymbolLayer
             id="student-buses-icon"
             style={{
-              iconImage: 'jce-bus-marker',
+              iconImage: [
+                'match',
+                ['get', 'status'],
+                'live',
+                'bus-top-live',
+                'stale',
+                'bus-top-stale',
+                'bus-top-offline',
+              ],
               iconSize: [
                 'case',
                 ['==', ['get', 'isSelected'], 1],
-                0.34,
-                0.27,
+                0.56,
+                0.45,
               ],
-              iconRotationAlignment: 'viewport',
-              iconPitchAlignment: 'viewport',
+              iconRotate: ['get', 'heading'],
+              iconRotationAlignment: 'map',
+              iconPitchAlignment: 'map',
               iconAllowOverlap: true,
               iconIgnorePlacement: true,
             }}
@@ -298,7 +287,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
               textField: ['get', 'label'],
               textFont: ['Noto Sans Bold'],
               textSize: 11,
-              textOffset: [0, 2.0],
+              textOffset: [0, 2.3],
               textColor: JCE_COLORS.textPrimary,
               textHaloColor: JCE_COLORS.white,
               textHaloWidth: 2,

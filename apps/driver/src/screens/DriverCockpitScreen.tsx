@@ -1,20 +1,32 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Linking,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import MapLibreGL from '@maplibre/maplibre-react-native';
 import {
+  DEFAULT_MAP_CENTER,
   DriverRegistrationStatus,
   formatRelativeTime,
+  isValidCoordinate,
+  JCE_CAMPUS_COORDS,
   RouteDefinition,
+  TripDirection,
 } from '@jce/common-services';
-import { DriverLookupResult, signOutUser } from '@jce/firebase';
 import {
+  DriverLookupResult,
+  getAuthorizedBusIdsForDriver,
+  signOutUser,
+  updateDriverOwnProfile,
+} from '@jce/firebase';
+import {
+  AboutDeveloperCard,
   ErrorBanner,
   JCE_COLORS,
   JCE_RADII,
@@ -22,6 +34,8 @@ import {
   JceButton,
 } from '@jce/shared-ui';
 import { useDriverCockpit } from '../hooks/useDriverCockpit';
+
+const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 interface DriverCockpitScreenProps {
   uid: string;
@@ -41,27 +55,103 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   announcement = '',
 }) => {
   const isRegistered = lookup.registrationStatus === 'REGISTERED';
-  const busId = lookup.profile?.busId || null;
-  const [selectedRoute, setSelectedRoute] = useState(
-    lookup.route || (busId && routesMap[busId]?.routeName) || 'Assigned Route'
+  const authorizedBusIds = useMemo(
+    () => getAuthorizedBusIdsForDriver(lookup.profile),
+    [lookup.profile]
+  );
+  const routeOptions = useMemo(
+    () => Object.values(routesMap).filter((r) => authorizedBusIds.includes(r.busId)),
+    [routesMap, authorizedBusIds]
   );
 
-  useEffect(() => {
-    if (lookup.route) {
-      setSelectedRoute(lookup.route);
-    } else if (busId && routesMap[busId]?.routeName) {
-      setSelectedRoute(routesMap[busId].routeName);
-    }
-  }, [lookup.route, busId, routesMap]);
+  const [selectedBusId, setSelectedBusId] = useState(
+    lookup.profile?.busId || authorizedBusIds[0] || ''
+  );
+  const [selectedRoute, setSelectedRoute] = useState(
+    lookup.route || (selectedBusId && routesMap[selectedBusId]?.routeName) || 'Assigned Route'
+  );
+  const [tripDirection, setTripDirection] = useState<TripDirection>('to_campus');
+  const [startStopName, setStartStopName] = useState('');
+  const [showProfileEdit, setShowProfileEdit] = useState(false);
+  const [driverName, setDriverName] = useState(lookup.profile?.name || '');
+  const [driverPhone, setDriverPhone] = useState(lookup.profile?.phone || '');
+  const [driverLicense, setDriverLicense] = useState(lookup.profile?.licenseId || '');
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  const routeOptions = Object.values(routesMap);
+  useEffect(() => {
+    const primaryId = lookup.profile?.busId || authorizedBusIds[0] || '';
+    if (primaryId && (!selectedBusId || !authorizedBusIds.includes(selectedBusId))) {
+      setSelectedBusId(primaryId);
+    }
+    setDriverName(lookup.profile?.name || '');
+    setDriverPhone(lookup.profile?.phone || '');
+    setDriverLicense(lookup.profile?.licenseId || '');
+  }, [lookup.profile, authorizedBusIds, selectedBusId]);
+
+  useEffect(() => {
+    const rDef = selectedBusId ? routesMap[selectedBusId] : undefined;
+    if (rDef?.routeName) {
+      setSelectedRoute(rDef.routeName);
+    } else if (lookup.route) {
+      setSelectedRoute(lookup.route);
+    }
+  }, [selectedBusId, routesMap, lookup.route]);
+
+  const activeRouteDef = selectedBusId ? routesMap[selectedBusId] : undefined;
+  const stopsList = useMemo(() => {
+    const raw = activeRouteDef?.stops || [];
+    return tripDirection === 'from_campus' ? [...raw].reverse() : raw;
+  }, [activeRouteDef, tripDirection]);
+
+  useEffect(() => {
+    if (stopsList.length > 0 && (!startStopName || !stopsList.some((s) => s.name === startStopName))) {
+      setStartStopName(stopsList[0].name);
+    }
+  }, [stopsList, startStopName]);
+
+  const verifiedRouteStops = useMemo(
+    () =>
+      (activeRouteDef?.stops || []).filter((s) =>
+        isValidCoordinate(s.latitude, s.longitude)
+      ),
+    [activeRouteDef]
+  );
+
+  const previewCenter: [number, number] =
+    verifiedRouteStops.length > 0
+      ? [verifiedRouteStops[0].longitude as number, verifiedRouteStops[0].latitude as number]
+      : DEFAULT_MAP_CENTER;
+
   const cockpit = useDriverCockpit({
     uid,
     email,
-    busId,
+    busId: selectedBusId || lookup.profile?.busId || null,
+    authorizedBusIds,
     route: selectedRoute,
     isRegistered,
   });
+
+  const handleSaveDriverProfile = async () => {
+    if (!driverName.trim()) {
+      setProfileMsg('Name cannot be empty.');
+      return;
+    }
+    setSavingProfile(true);
+    setProfileMsg(null);
+    try {
+      await updateDriverOwnProfile(uid, {
+        name: driverName,
+        phone: driverPhone,
+        licenseId: driverLicense,
+      });
+      setProfileMsg('Driver profile saved to Firebase.');
+    } catch (err) {
+      setProfileMsg((err as Error).message || 'Could not update driver profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const displayedRoute = cockpit.session?.routeName || selectedRoute;
 
@@ -156,8 +246,8 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
       <View style={styles.banner}>
         <View style={styles.bannerLeft}>
           <Text style={styles.busBadge}>
-            {isRegistered && busId
-              ? `${lookup.busName || busId} (${busId})`
+            {isRegistered && (selectedBusId || lookup.profile?.busId)
+              ? `${lookup.busName || selectedBusId} (${selectedBusId || lookup.profile?.busId})`
               : 'UNREGISTERED DRIVER'}
           </Text>
           <Text style={styles.routeText}>
@@ -177,13 +267,13 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
         <ErrorBanner message={cockpit.statusError} tone="warning" />
       ) : null}
 
-      {/* Route Selection Before Trip */}
+      {/* Authorized Route & Trip Configuration Before Trip */}
       {isRegistered && routeOptions.length > 0 ? (
         <View style={styles.routePickerCard}>
           <Text style={styles.routePickerLabel}>
             {cockpit.isTracking
-              ? `LOCKED ROUTE: ${displayedRoute}`
-              : "SELECT TODAY'S ROUTE BEFORE STARTING TRIP"}
+              ? `LOCKED ROUTE: ${displayedRoute} (${tripDirection === 'to_campus' ? 'To JCE Campus' : 'From JCE Campus'})`
+              : `AUTHORIZED ROUTES (${routeOptions.length}) • ADMIN ASSIGNED`}
           </Text>
           <ScrollView
             horizontal
@@ -191,12 +281,15 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
             contentContainerStyle={styles.routeChipsRow}
           >
             {routeOptions.map((r) => {
-              const active = displayedRoute === r.routeName;
+              const active = selectedBusId === r.busId;
               return (
                 <TouchableOpacity
                   key={r.busId}
                   disabled={cockpit.isTracking}
-                  onPress={() => setSelectedRoute(r.routeName)}
+                  onPress={() => {
+                    setSelectedBusId(r.busId);
+                    setSelectedRoute(r.routeName);
+                  }}
                   style={[
                     styles.routeChip,
                     active && styles.routeChipActive,
@@ -209,12 +302,104 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
                       active && styles.routeChipTextActive,
                     ]}
                   >
-                    {r.routeName} ({r.busId.replace('_', ' ')})
+                    {r.routeName} ({r.busId.replace('_', ' ')}) • {r.stops.length} stops
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
+
+          <Text style={styles.subPickerLabel}>TRIP DIRECTION</Text>
+          <View style={styles.directionRow}>
+            {(
+              [
+                { id: 'to_campus', label: 'To JCE Campus' },
+                { id: 'from_campus', label: 'From JCE Campus' },
+              ] as const
+            ).map((dir) => {
+              const active = tripDirection === dir.id;
+              return (
+                <TouchableOpacity
+                  key={dir.id}
+                  disabled={cockpit.isTracking}
+                  onPress={() => setTripDirection(dir.id)}
+                  style={[
+                    styles.routeChip,
+                    active && styles.routeChipActive,
+                    { flex: 1, alignItems: 'center' },
+                  ]}
+                >
+                  <Text style={[styles.routeChipText, active && styles.routeChipTextActive]}>
+                    {dir.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {stopsList.length > 0 ? (
+            <>
+              <Text style={styles.subPickerLabel}>STARTING POINT</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.routeChipsRow}
+              >
+                {stopsList.map((st, idx) => {
+                  const active = startStopName === st.name;
+                  return (
+                    <TouchableOpacity
+                      key={`${selectedBusId}-${idx}-${st.name}`}
+                      disabled={cockpit.isTracking}
+                      onPress={() => setStartStopName(st.name)}
+                      style={[styles.routeChip, active && styles.routeChipActive]}
+                    >
+                      <Text style={[styles.routeChipText, active && styles.routeChipTextActive]}>
+                        {st.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </>
+          ) : null}
+
+          {!cockpit.isTracking ? (
+            <View style={styles.previewMapWrap}>
+              <MapLibreGL.MapView
+                style={styles.previewMap}
+                mapStyle={OPENFREEMAP_LIBERTY_STYLE}
+                logoEnabled={false}
+                attributionEnabled={false}
+              >
+                <MapLibreGL.Camera
+                  defaultSettings={{
+                    centerCoordinate: previewCenter,
+                    zoomLevel: 12.2,
+                  }}
+                />
+                <MapLibreGL.PointAnnotation
+                  id="preview-campus"
+                  coordinate={[JCE_CAMPUS_COORDS.longitude, JCE_CAMPUS_COORDS.latitude]}
+                >
+                  <View style={styles.previewCampusPin}>
+                    <Text style={styles.previewCampusText}>JCE</Text>
+                  </View>
+                </MapLibreGL.PointAnnotation>
+                {verifiedRouteStops.map((s) => (
+                  <MapLibreGL.PointAnnotation
+                    key={`prev-stop-${selectedBusId}-${s.order}`}
+                    id={`prev-stop-${selectedBusId}-${s.order}`}
+                    coordinate={[s.longitude as number, s.latitude as number]}
+                  >
+                    <View style={styles.previewStopPin}>
+                      <Text style={styles.previewStopText}>{s.order}</Text>
+                    </View>
+                  </MapLibreGL.PointAnnotation>
+                ))}
+              </MapLibreGL.MapView>
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -279,10 +464,17 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
         {!cockpit.isTracking ? (
           <JceButton
             title="START TRIP (BACKGROUND GPS)"
-            onPress={() => cockpit.startTracking(selectedRoute)}
+            onPress={() =>
+              cockpit.startTracking(
+                selectedRoute,
+                selectedBusId,
+                tripDirection,
+                startStopName
+              )
+            }
             variant="success"
             loading={cockpit.busy}
-            disabled={!isRegistered}
+            disabled={!isRegistered || !selectedBusId}
             style={styles.bigActionBtn}
           />
         ) : (
@@ -438,6 +630,63 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
           • Plug into vehicle USB charger on long routes.
         </Text>
       </View>
+
+      {isRegistered ? (
+        <View style={styles.routePickerCard}>
+          <TouchableOpacity
+            onPress={() => setShowProfileEdit((v) => !v)}
+            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+          >
+            <Text style={styles.routePickerLabel}>DRIVER PROFILE DETAILS</Text>
+            <Text style={{ color: JCE_COLORS.goldBright, fontWeight: '800', fontSize: 12 }}>
+              {showProfileEdit ? 'Hide ▲' : 'Edit ▼'}
+            </Text>
+          </TouchableOpacity>
+          {showProfileEdit ? (
+            <View style={{ gap: 8, marginTop: 6 }}>
+              {profileMsg ? <ErrorBanner message={profileMsg} tone="warning" /> : null}
+              <Text style={styles.subPickerLabel}>FULL NAME</Text>
+              <TextInput
+                style={styles.profileInput}
+                value={driverName}
+                onChangeText={setDriverName}
+                placeholder="Driver Name"
+                placeholderTextColor={JCE_COLORS.darkMuted}
+              />
+              <Text style={styles.subPickerLabel}>MOBILE NUMBER</Text>
+              <TextInput
+                style={styles.profileInput}
+                value={driverPhone}
+                onChangeText={setDriverPhone}
+                keyboardType="phone-pad"
+                placeholder="10-digit mobile"
+                placeholderTextColor={JCE_COLORS.darkMuted}
+              />
+              <Text style={styles.subPickerLabel}>LICENSE / EMPLOYEE ID</Text>
+              <TextInput
+                style={styles.profileInput}
+                value={driverLicense}
+                onChangeText={setDriverLicense}
+                autoCapitalize="characters"
+                placeholder="KA22-..."
+                placeholderTextColor={JCE_COLORS.darkMuted}
+              />
+              <JceButton
+                title="Save Driver Profile"
+                onPress={handleSaveDriverProfile}
+                loading={savingProfile}
+                variant="primary"
+              />
+            </View>
+          ) : (
+            <Text style={{ fontSize: 12, color: JCE_COLORS.darkMuted }}>
+              {lookup.profile?.name} • {lookup.profile?.phone || 'No mobile'} • Bus {lookup.profile?.busId}
+            </Text>
+          )}
+        </View>
+      ) : null}
+
+      <AboutDeveloperCard dark appLabel="JCE Driver App" />
     </ScrollView>
   );
 };
@@ -742,5 +991,65 @@ const styles = StyleSheet.create({
   },
   routeChipTextActive: {
     color: JCE_COLORS.navy,
+  },
+  subPickerLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: JCE_COLORS.darkMuted,
+    letterSpacing: 0.6,
+    marginTop: 4,
+  },
+  directionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  previewMapWrap: {
+    height: 150,
+    borderRadius: JCE_RADII.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    marginTop: 4,
+  },
+  previewMap: {
+    flex: 1,
+  },
+  previewCampusPin: {
+    backgroundColor: JCE_COLORS.navy,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: JCE_RADII.full,
+    borderWidth: 1.5,
+    borderColor: JCE_COLORS.gold,
+  },
+  previewCampusText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: JCE_COLORS.gold,
+  },
+  previewStopPin: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: JCE_COLORS.blue,
+    borderWidth: 1.5,
+    borderColor: JCE_COLORS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewStopText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  profileInput: {
+    minHeight: 42,
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    backgroundColor: JCE_COLORS.darkElevated,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    color: JCE_COLORS.white,
   },
 });

@@ -8,3 +8,4 @@ export * from './adminService';
 export * from './routeService';
 export * from './tripService';
 export * from './systemService';
+export * from './feedbackService';

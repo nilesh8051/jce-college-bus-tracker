@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Image,
   ScrollView,
   StyleSheet,
   Switch,
@@ -11,12 +12,19 @@ import {
 import * as Notifications from 'expo-notifications';
 import {
   BusTelemetry,
+  FeedbackEntry,
   INITIAL_BUSES,
   RouteDefinition,
   StudentProfile,
+  trackAppEvent,
 } from '@jce/common-services';
-import { signOutUser, updateStudentProfile } from '@jce/firebase';
 import {
+  signOutUser,
+  submitStudentFeedback,
+  updateStudentProfile,
+} from '@jce/firebase';
+import {
+  AboutDeveloperCard,
   ErrorBanner,
   JCE_COLORS,
   JCE_RADII,
@@ -24,6 +32,8 @@ import {
   JceButton,
 } from '@jce/shared-ui';
 import { AlertPreferences } from '../hooks/useStudentTransitData';
+
+const JCE_SEMESTERS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
 
 const JCE_BRANCHES = [
   'CSE',
@@ -63,7 +73,11 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
   const [name, setName] = useState(studentProfile?.name || '');
   const [usn, setUsn] = useState(studentProfile?.usn || '');
   const [phone, setPhone] = useState(studentProfile?.phone || '');
-  const [branch, setBranch] = useState(studentProfile?.branch || 'CSE');
+  const [branch, setBranch] = useState(
+    studentProfile?.department || studentProfile?.branch || 'CSE'
+  );
+  const [semester, setSemester] = useState(studentProfile?.semester || '1st');
+  const [photoUrl, setPhotoUrl] = useState(studentProfile?.photoUrl || '');
   const [preferredBusId, setPreferredBusId] = useState(
     studentProfile?.preferredBusId || alertPrefs.busId || 'BUS_01'
   );
@@ -72,13 +86,22 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
   );
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackTone, setFeedbackTone] = useState<'warning' | 'error'>('warning');
+
+  const [fbCategory, setFbCategory] =
+    useState<FeedbackEntry['category']>('route');
+  const [fbMessage, setFbMessage] = useState('');
+  const [fbSending, setFbSending] = useState(false);
+  const [fbNotice, setFbNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!studentProfile) return;
     setName(studentProfile.name || '');
     setUsn(studentProfile.usn || '');
     setPhone(studentProfile.phone || '');
-    setBranch(studentProfile.branch || 'CSE');
+    setBranch(studentProfile.department || studentProfile.branch || 'CSE');
+    setSemester(studentProfile.semester || '1st');
+    setPhotoUrl(studentProfile.photoUrl || '');
     setPreferredBusId(studentProfile.preferredBusId || 'BUS_01');
     setPreferredStop(studentProfile.preferredStop || '');
   }, [studentProfile]);
@@ -111,28 +134,69 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
   const handleSaveProfile = async () => {
     if (!studentProfile) return;
     if (!name.trim()) {
+      setFeedbackTone('error');
       setFeedback('Full name cannot be empty.');
+      return;
+    }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phone.trim() && phoneDigits.length < 10) {
+      setFeedbackTone('error');
+      setFeedback('Please enter a valid 10-digit mobile number.');
       return;
     }
     setSaving(true);
     setFeedback(null);
+    setFeedbackTone('warning');
     try {
       const updates: Partial<StudentProfile> = {
         name: name.trim(),
-        usn: usn.trim().toUpperCase(),
         phone: phone.trim(),
         branch: branch.trim(),
+        department: branch.trim(),
+        semester: semester.trim(),
+        photoUrl: photoUrl.trim(),
         preferredBusId,
         preferredStop: preferredStop.trim(),
       };
       await updateStudentProfile(studentProfile.uid, updates);
       onProfileSaved(updates);
       onUpdateAlertPrefs({ ...alertPrefs, busId: preferredBusId });
-      setFeedback('Student Transit Pass & profile details updated.');
+      trackAppEvent('student', 'profile_updated', '/profile');
+      setFeedbackTone('warning');
+      setFeedback('Student Transit Pass & profile details saved to Firebase.');
     } catch (err) {
+      setFeedbackTone('error');
       setFeedback((err as Error).message || 'Failed to save profile.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSubmitFeedback = async () => {
+    if (!studentProfile) return;
+    if (!fbMessage.trim()) {
+      setFbNotice('Please enter your feedback or route issue details.');
+      return;
+    }
+    setFbSending(true);
+    setFbNotice(null);
+    try {
+      await submitStudentFeedback({
+        uid: studentProfile.uid,
+        name: studentProfile.name,
+        email: studentProfile.email || userEmail || undefined,
+        usn: studentProfile.usn,
+        busId: preferredBusId,
+        category: fbCategory,
+        message: fbMessage,
+      });
+      trackAppEvent('student', 'feedback_submitted', '/profile');
+      setFbMessage('');
+      setFbNotice('Feedback submitted to JCE Fleet Administration. Thank you!');
+    } catch (err) {
+      setFbNotice((err as Error).message || 'Could not submit feedback.');
+    } finally {
+      setFbSending(false);
     }
   };
 
@@ -158,9 +222,16 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
       {!isGuest && studentProfile ? (
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarText}>{initials || 'JS'}</Text>
-            </View>
+            {photoUrl.trim().startsWith('http') ? (
+              <Image
+                source={{ uri: photoUrl.trim() }}
+                style={styles.avatarImage}
+              />
+            ) : (
+              <View style={styles.avatarCircle}>
+                <Text style={styles.avatarText}>{initials || 'JS'}</Text>
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <View style={styles.verifiedRow}>
                 <View style={styles.verifiedPill}>
@@ -170,7 +241,9 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
                 </View>
                 {branch ? (
                   <View style={styles.branchPill}>
-                    <Text style={styles.branchPillText}>{branch}</Text>
+                    <Text style={styles.branchPillText}>
+                      {branch} • {semester} Sem
+                    </Text>
                   </View>
                 ) : null}
               </View>
@@ -229,7 +302,7 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
           </>
         ) : (
           <>
-            {feedback ? <ErrorBanner message={feedback} tone="warning" /> : null}
+            {feedback ? <ErrorBanner message={feedback} tone={feedbackTone} /> : null}
 
             <Text style={styles.label}>FULL NAME</Text>
             <TextInput
@@ -241,11 +314,11 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
 
             <View style={styles.twoColRow}>
               <View style={{ flex: 1, gap: 6 }}>
-                <Text style={styles.label}>USN / COLLEGE ID</Text>
+                <Text style={styles.label}>USN (LOCKED)</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, styles.inputLocked]}
                   value={usn}
-                  onChangeText={setUsn}
+                  editable={false}
                   placeholder="e.g. 2JI23CS045"
                   autoCapitalize="characters"
                 />
@@ -261,6 +334,40 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
                 />
               </View>
             </View>
+
+            <Text style={styles.label}>SEMESTER</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsRow}
+            >
+              {JCE_SEMESTERS.map((sem) => {
+                const active = semester === sem;
+                return (
+                  <TouchableOpacity
+                    key={sem}
+                    onPress={() => setSemester(sem)}
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {sem}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <Text style={styles.label}>PROFILE PHOTO URL (OPTIONAL)</Text>
+            <TextInput
+              style={styles.input}
+              value={photoUrl}
+              onChangeText={setPhotoUrl}
+              placeholder="https://... avatar image URL"
+              autoCapitalize="none"
+              keyboardType="url"
+            />
 
             <Text style={styles.label}>BRANCH / DEPARTMENT</Text>
             <ScrollView
@@ -414,6 +521,57 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
           })}
         </View>
       </View>
+
+      {!isGuest && studentProfile ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>TRANSPORT FEEDBACK &amp; ISSUE REPORT</Text>
+          <Text style={styles.sectionSub}>
+            Report route delays, pickup stop requests, or app feedback directly
+            to the JCE Transport Administrator.
+          </Text>
+          {fbNotice ? <ErrorBanner message={fbNotice} tone="warning" /> : null}
+          <Text style={styles.label}>CATEGORY</Text>
+          <View style={styles.radiusRow}>
+            {(
+              [
+                { id: 'route', label: 'Route' },
+                { id: 'delay', label: 'Timing' },
+                { id: 'app', label: 'App' },
+                { id: 'other', label: 'Other' },
+              ] as const
+            ).map((cat) => {
+              const active = fbCategory === cat.id;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  onPress={() => setFbCategory(cat.id)}
+                  style={[styles.chip, active && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {cat.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Text style={styles.label}>MESSAGE</Text>
+          <TextInput
+            style={[styles.input, { minHeight: 84, textAlignVertical: 'top', paddingTop: 10 }]}
+            multiline
+            value={fbMessage}
+            onChangeText={setFbMessage}
+            placeholder="Describe your feedback or issue..."
+          />
+          <JceButton
+            title="Submit Feedback"
+            onPress={handleSubmitFeedback}
+            loading={fbSending}
+            variant="outline"
+          />
+        </View>
+      ) : null}
+
+      <AboutDeveloperCard appLabel="JCE Student App" />
 
       {!isGuest ? (
         <JceButton
@@ -595,6 +753,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 14,
     color: JCE_COLORS.textPrimary,
+  },
+  inputLocked: {
+    backgroundColor: JCE_COLORS.bgSubtle,
+    color: JCE_COLORS.textMuted,
+  },
+  avatarImage: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 2,
+    borderColor: JCE_COLORS.gold,
   },
   chipsRow: {
     gap: 8,

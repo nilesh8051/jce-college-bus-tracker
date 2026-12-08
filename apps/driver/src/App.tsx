@@ -10,6 +10,7 @@ import {
   INITIAL_ROUTES,
   RouteDefinition,
   SystemConfig,
+  trackAppEvent,
 } from '@jce/common-services';
 import {
   buildDefaultBusMap,
@@ -19,6 +20,7 @@ import {
   signOutUser,
   subscribeToAuthState,
   subscribeToBuses,
+  subscribeToConnectionState,
   subscribeToDriverProfile,
   subscribeToRoutes,
   subscribeToSystemConfig,
@@ -49,10 +51,13 @@ export default function App() {
   const [routesMap, setRoutesMap] = useState<Record<string, RouteDefinition>>(INITIAL_ROUTES);
   const [activeTab, setActiveTab] = useState<DriverTab>('cockpit');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(true);
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
+    trackAppEvent('driver', 'app_opened', '/app');
 
     let unsubDriver: (() => void) | null = null;
     const unsubAuth = subscribeToAuthState((currentUser) => {
@@ -75,13 +80,18 @@ export default function App() {
     const unsubSystem = subscribeToSystemConfig((cfg) => {
       setSystemConfig(cfg);
     });
-    const unsubBuses = subscribeToBuses(setBusMap);
+    const unsubConn = subscribeToConnectionState(setIsFirebaseConnected);
+    const unsubBuses = subscribeToBuses((merged) => {
+      setBusMap(merged);
+      setLastSyncedAt(Date.now());
+    });
     const unsubRoutes = subscribeToRoutes(setRoutesMap);
 
     return () => {
       if (unsubDriver) unsubDriver();
       unsubAuth();
       unsubSystem();
+      unsubConn();
       unsubBuses();
       unsubRoutes();
     };
@@ -108,7 +118,11 @@ export default function App() {
         {!authReady ? (
           <LoadingState message="Verifying driver credentials..." dark />
         ) : !user || !lookup ? (
-          <DriverAuthScreen buses={busesList} />
+          <DriverAuthScreen
+            buses={busesList}
+            adminContactEmail={systemConfig.adminContactEmail}
+            adminContactPhone={systemConfig.adminContactPhone}
+          />
         ) : isPending ? (
           <View style={styles.gateRoot}>
             <View style={styles.gateCard}>
@@ -166,6 +180,8 @@ export default function App() {
               title="JCE DRIVER CENTER"
               subtitle="CAMPUS TRANSIT UNIT"
               dark
+              isConnected={isFirebaseConnected}
+              lastSyncedAt={lastSyncedAt}
             />
 
             <View style={{ flex: 1 }}>

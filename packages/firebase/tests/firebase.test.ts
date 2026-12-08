@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   FIREBASE_CONFIG,
   formatFirebaseAuthError,
   formatUtcDateKey,
+  getAuthorizedBusIdsForDriver,
   mergeBusesSnapshot,
   mergeRoutesWithDefaults,
 } from '../src/index';
@@ -55,4 +58,37 @@ test('formatFirebaseAuthError maps common auth errors cleanly', () => {
     formatFirebaseAuthError({ code: 'auth/network-request-failed' }),
     /Network connection failed/i
   );
+});
+
+test('getAuthorizedBusIdsForDriver returns only admin-authorized bus IDs', () => {
+  const ids = getAuthorizedBusIdsForDriver({
+    uid: 'd1',
+    name: 'Balu',
+    email: 'balu@jce.ac.in',
+    busId: 'BUS_01',
+    authorizedRoutes: { BUS_01: true, BUS_02: false, BUS_04: true },
+    role: 'driver',
+    active: true,
+    approvalStatus: 'approved',
+  });
+  assert.deepEqual(ids, ['BUS_01', 'BUS_04']);
+  assert.equal(ids.includes('BUS_02'), false);
+  assert.deepEqual(getAuthorizedBusIdsForDriver(null), []);
+});
+
+test('PWA HTML & JS pages preserve fixed links, Umami Cloud script, and Makannavar credit', () => {
+  const rootDir = path.resolve(__dirname, '../../../..');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const studentHtml = fs.readFileSync(path.join(rootDir, 'student.html'), 'utf8');
+  const driverHtml = fs.readFileSync(path.join(rootDir, 'driver.html'), 'utf8');
+  const authJs = fs.readFileSync(path.join(rootDir, 'js/auth.js'), 'utf8');
+
+  assert.equal(indexHtml.includes('href="#routes"'), false);
+  assert.equal(indexHtml.includes('href="#campus-routes-section"'), true);
+  assert.equal(driverHtml.includes('2acdfe33-08f4-457b-9ae2-9bbba2f98a4d'), true);
+  assert.equal(studentHtml.includes('2acdfe33-08f4-457b-9ae2-9bbba2f98a4d'), true);
+  assert.equal(indexHtml.includes('Engineered by Nilesh Makannavar.'), true);
+  assert.equal(studentHtml.includes('Engineered by Nilesh Makannavar.'), true);
+  assert.equal(driverHtml.includes('Engineered by Nilesh Makannavar.'), true);
+  assert.equal(authJs.includes('PENDING_APPROVAL'), true);
 });
