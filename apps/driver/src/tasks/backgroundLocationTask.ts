@@ -54,9 +54,8 @@ export function enqueueDriverLocations(
       if (!session || !session.isTracking) return;
 
       const net = await NetInfo.fetch();
-      const isOnline = Boolean(
-        net.isConnected && net.isInternetReachable !== false
-      );
+      // Doze/lock-screen can report isInternetReachable=false conservatively; rely on isConnected and let REST timeout handle offline fallback
+      const isOnline = net.isConnected !== false;
 
       let snapshot = await loadTelemetrySnapshot();
 

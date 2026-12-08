@@ -327,6 +327,17 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
           <Text style={styles.diagVal}>{cockpit.permissions.notifications.toUpperCase()}</Text>
         </View>
         <View style={styles.diagRow}>
+          <Text style={styles.diagKey}>Battery Mode (Lock-Screen):</Text>
+          <Text
+            style={[
+              styles.diagVal,
+              !cockpit.batteryUnrestricted && { color: JCE_COLORS.goldBright },
+            ]}
+          >
+            {cockpit.batteryUnrestricted ? 'UNRESTRICTED' : 'RESTRICTED'}
+          </Text>
+        </View>
+        <View style={styles.diagRow}>
           <Text style={styles.diagKey}>Last GPS Fix:</Text>
           <Text style={styles.diagVal}>
             {cockpit.snapshot.lastFixTime
@@ -342,6 +353,15 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
               : 'Never'}
           </Text>
         </View>
+
+        {!cockpit.batteryUnrestricted ? (
+          <JceButton
+            title="Allow Unrestricted Battery (Lock-Screen GPS)"
+            onPress={cockpit.requestBatteryUnrestricted}
+            variant="primary"
+            style={{ marginTop: 8 }}
+          />
+        ) : null}
 
         {cockpit.permissions.background !== 'granted' ? (
           <JceButton

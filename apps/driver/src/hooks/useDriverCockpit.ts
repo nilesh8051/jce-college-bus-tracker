@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import {
   completeTripRecord,
+  FIREBASE_CONFIG,
+  initFirebaseAuthForReactNative,
   markBusOffline,
   startTripRecord,
   subscribeToConnectionState,
@@ -16,6 +19,18 @@ import {
   DriverTelemetrySnapshot,
   flushQueuedPoints,
 } from '../services/gpsEngine';
+import {
+  flushNativeDriverGpsQueue,
+  getNativeDriverGpsSnapshot,
+  isBatteryOptimizationIgnored,
+  isNativeDriverGpsAvailable,
+  mapNativeToSnapshot,
+  requestIgnoreBatteryOptimization,
+  startNativeDriverGps,
+  stopNativeDriverGps,
+  subscribeNativeGpsSnapshot,
+  updateNativeDriverGpsOptions,
+} from '../services/nativeGpsBridge';
 import {
   driverOfflineQueue,
   firebaseTransportAdapter,
@@ -56,16 +71,20 @@ export function useDriverCockpit(driver: {
     background: 'undetermined',
     notifications: 'undetermined',
   });
+  const [batteryUnrestricted, setBatteryUnrestricted] = useState<boolean>(true);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
+  const usingNativeService = isNativeDriverGpsAvailable();
 
   const refreshPermissions = useCallback(async () => {
-    const [fg, bg, notif] = await Promise.all([
+    const [fg, bg, notif, batteryOk] = await Promise.all([
       Location.getForegroundPermissionsAsync(),
       Location.getBackgroundPermissionsAsync(),
       Notifications.getPermissionsAsync(),
+      isBatteryOptimizationIgnored().catch(() => true),
     ]);
+    setBatteryUnrestricted(batteryOk);
     const summary: PermissionSummary = {
       foreground:
         fg.status === 'granted'
@@ -91,45 +110,108 @@ export function useDriverCockpit(driver: {
   }, []);
 
   const syncTelemetryFromStorage = useCallback(async () => {
+    if (usingNativeService) {
+      const nativeSnap = await getNativeDriverGpsSnapshot();
+      if (nativeSnap) {
+        setSnapshot(mapNativeToSnapshot(nativeSnap));
+        return;
+      }
+    }
     const [storedSnap, qCount] = await Promise.all([
       loadTelemetrySnapshot(),
       driverOfflineQueue.count(),
     ]);
     setSnapshot({ ...storedSnap, queuedCount: qCount });
-  }, []);
+  }, [usingNativeService]);
 
-  // Restore any active foreground service session on app reopen
+  // Restore any active foreground service session on app reopen & subscribe to live updates
   useEffect(() => {
     let mounted = true;
     (async () => {
       await refreshPermissions();
-      const [savedSession, started] = await Promise.all([
-        loadDriverSession(),
-        Location.hasStartedLocationUpdatesAsync(
-          DRIVER_BACKGROUND_LOCATION_TASK
-        ).catch(() => false),
-      ]);
+      const savedSession = await loadDriverSession();
 
-      if (!mounted) return;
-      if (savedSession && savedSession.isTracking && started) {
-        setSession(savedSession);
-        setIsTracking(true);
-        setIndoorTestMode(savedSession.indoorTestMode);
+      if (usingNativeService) {
+        const nativeSnap = await getNativeDriverGpsSnapshot();
+        if (!mounted) return;
+        if (nativeSnap?.isTracking) {
+          setIsTracking(true);
+          setIndoorTestMode(nativeSnap.indoorTestMode);
+          setSnapshot(mapNativeToSnapshot(nativeSnap));
+          if (savedSession) {
+            setSession(savedSession);
+          } else if (nativeSnap.busId) {
+            setSession({
+              isTracking: true,
+              tripId: nativeSnap.tripId || null,
+              tripStartTime: Date.now(),
+              busId: nativeSnap.busId,
+              routeName: nativeSnap.routeName || 'Assigned Route',
+              driverUid: driver.uid || '',
+              driverEmail: driver.email || '',
+              indoorTestMode: nativeSnap.indoorTestMode,
+            });
+          }
+          return;
+        }
+      } else {
+        const started = await Location.hasStartedLocationUpdatesAsync(
+          DRIVER_BACKGROUND_LOCATION_TASK
+        ).catch(() => false);
+        if (!mounted) return;
+        if (savedSession && savedSession.isTracking && started) {
+          setSession(savedSession);
+          setIsTracking(true);
+          setIndoorTestMode(savedSession.indoorTestMode);
+        }
       }
+
       await syncTelemetryFromStorage();
     })();
 
-    const unsubSnap = subscribeTelemetrySnapshotChanges(() => {
-      syncTelemetryFromStorage();
+    const unsubSnap = usingNativeService
+      ? subscribeNativeGpsSnapshot((payload) => {
+          setSnapshot(mapNativeToSnapshot(payload));
+        })
+      : subscribeTelemetrySnapshotChanges(() => {
+          syncTelemetryFromStorage();
+        });
+
+    const appSub = AppState.addEventListener('change', async (nextState) => {
+      if (nextState !== 'active') return;
+      await refreshPermissions();
+      await syncTelemetryFromStorage();
+      if (usingNativeService) {
+        try {
+          const auth = initFirebaseAuthForReactNative(AsyncStorage);
+          await auth.authStateReady();
+          if (auth.currentUser) {
+            const idToken = await auth.currentUser.getIdToken();
+            await updateNativeDriverGpsOptions({
+              idToken,
+              refreshToken: auth.currentUser.refreshToken || '',
+            });
+          }
+        } catch {
+          // Ignore silent token sync error
+        }
+      }
     });
 
     return () => {
       mounted = false;
+      appSub.remove();
       unsubSnap();
     };
-  }, [refreshPermissions, syncTelemetryFromStorage]);
+  }, [driver.email, driver.uid, refreshPermissions, syncTelemetryFromStorage, usingNativeService]);
 
   const flushOfflineNow = useCallback(async () => {
+    if (usingNativeService) {
+      await flushNativeDriverGpsQueue().catch(() => {});
+      await syncTelemetryFromStorage();
+      return;
+    }
+
     const activeSession = session || (await loadDriverSession());
     if (!activeSession) return;
     const count = await driverOfflineQueue.count();
@@ -159,7 +241,7 @@ export function useDriverCockpit(driver: {
         (err as Error)?.message || 'Waiting for stable network to sync queued points.'
       );
     }
-  }, [session]);
+  }, [session, syncTelemetryFromStorage, usingNativeService]);
 
   // Network + Firebase connection listeners + auto-flush on reconnect
   useEffect(() => {
@@ -199,7 +281,7 @@ export function useDriverCockpit(driver: {
   }, [snapshot.lastFixTime]);
 
   useEffect(() => {
-    if (!isTracking) return;
+    if (!isTracking || usingNativeService) return;
 
     let fgSub: Location.LocationSubscription | null = null;
     let pulseId: ReturnType<typeof setInterval> | null = null;
@@ -341,22 +423,42 @@ export function useDriverCockpit(driver: {
       setSession(newSession);
       setSnapshot(freshSnap);
 
-      await Location.startLocationUpdatesAsync(DRIVER_BACKGROUND_LOCATION_TASK, {
-        accuracy: Location.Accuracy.BestForNavigation,
-        timeInterval: 3000,
-        distanceInterval: 0,
-        deferredUpdatesInterval: 0,
-        deferredUpdatesDistance: 0,
-        mayShowUserSettingsDialog: true,
-        showsBackgroundLocationIndicator: true,
-        pausesUpdatesAutomatically: false,
-        foregroundService: {
-          notificationTitle: `JCE Driver • ${driver.busId.replace('_', ' ')} LIVE`,
-          notificationBody: `Broadcasting ${driver.route || 'route'} GPS every 3s (lock-screen safe)`,
-          notificationColor: '#F5A900',
-          killServiceOnDestroy: false,
-        },
-      });
+      if (usingNativeService) {
+        const auth = initFirebaseAuthForReactNative(AsyncStorage);
+        await auth.authStateReady();
+        const idToken = auth.currentUser ? await auth.currentUser.getIdToken(true) : '';
+        const refreshToken = auth.currentUser?.refreshToken || '';
+
+        await startNativeDriverGps({
+          busId: newSession.busId,
+          tripId: newSession.tripId || '',
+          routeName: newSession.routeName,
+          driverUid: newSession.driverUid,
+          driverEmail: newSession.driverEmail,
+          indoorTestMode: newSession.indoorTestMode,
+          databaseUrl: FIREBASE_CONFIG.databaseURL,
+          apiKey: FIREBASE_CONFIG.apiKey,
+          idToken,
+          refreshToken,
+        });
+      } else {
+        await Location.startLocationUpdatesAsync(DRIVER_BACKGROUND_LOCATION_TASK, {
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 3000,
+          distanceInterval: 0,
+          deferredUpdatesInterval: 0,
+          deferredUpdatesDistance: 0,
+          mayShowUserSettingsDialog: true,
+          showsBackgroundLocationIndicator: true,
+          pausesUpdatesAutomatically: false,
+          foregroundService: {
+            notificationTitle: `JCE Driver • ${driver.busId.replace('_', ' ')} LIVE`,
+            notificationBody: `Broadcasting ${driver.route || 'route'} GPS every 3s (lock-screen safe)`,
+            notificationColor: '#F5A900',
+            killServiceOnDestroy: false,
+          },
+        });
+      }
 
       await activateKeepAwakeAsync('jce-driver-cockpit').catch(() => {});
       setIsTracking(true);
@@ -367,25 +469,31 @@ export function useDriverCockpit(driver: {
     } finally {
       setBusy(false);
     }
-  }, [driver, ensurePermissions, indoorTestMode]);
+  }, [driver, ensurePermissions, indoorTestMode, usingNativeService]);
 
   const stopTracking = useCallback(async () => {
     setBusy(true);
     try {
-      const running = await Location.hasStartedLocationUpdatesAsync(
-        DRIVER_BACKGROUND_LOCATION_TASK
-      ).catch(() => false);
-      if (running) {
-        await Location.stopLocationUpdatesAsync(DRIVER_BACKGROUND_LOCATION_TASK);
+      let nativeFinalSnap: DriverTelemetrySnapshot | null = null;
+      if (usingNativeService) {
+        const rawStop = await stopNativeDriverGps().catch(() => null);
+        if (rawStop) {
+          nativeFinalSnap = mapNativeToSnapshot(rawStop);
+        }
+      } else {
+        const running = await Location.hasStartedLocationUpdatesAsync(
+          DRIVER_BACKGROUND_LOCATION_TASK
+        ).catch(() => false);
+        if (running) {
+          await Location.stopLocationUpdatesAsync(DRIVER_BACKGROUND_LOCATION_TASK);
+        }
+        await flushOfflineNow();
       }
 
       deactivateKeepAwake('jce-driver-cockpit');
 
-      // Flush any offline points before finalizing trip
-      await flushOfflineNow();
-
       const activeSession = session || (await loadDriverSession());
-      const latestSnap = await loadTelemetrySnapshot();
+      const latestSnap = nativeFinalSnap || (await loadTelemetrySnapshot());
 
       if (activeSession?.busId) {
         await markBusOffline(activeSession.busId).catch(() => {});
@@ -415,17 +523,27 @@ export function useDriverCockpit(driver: {
     } finally {
       setBusy(false);
     }
-  }, [flushOfflineNow, session]);
+  }, [flushOfflineNow, session, usingNativeService]);
 
   const toggleIndoorTestMode = useCallback(async () => {
     const next = !indoorTestMode;
     setIndoorTestMode(next);
+    if (usingNativeService) {
+      await updateNativeDriverGpsOptions({ indoorTestMode: next }).catch(() => {});
+    }
     if (session) {
       const updated = { ...session, indoorTestMode: next };
       setSession(updated);
       await saveDriverSession(updated);
     }
-  }, [indoorTestMode, session]);
+  }, [indoorTestMode, session, usingNativeService]);
+
+  const requestBatteryUnrestricted = useCallback(async () => {
+    await requestIgnoreBatteryOptimization().catch(() => false);
+    setTimeout(() => {
+      refreshPermissions();
+    }, 1000);
+  }, [refreshPermissions]);
 
   return {
     isTracking,
@@ -435,6 +553,7 @@ export function useDriverCockpit(driver: {
     snapshot,
     session,
     permissions,
+    batteryUnrestricted,
     statusError,
     busy,
     nowMs,
@@ -443,5 +562,6 @@ export function useDriverCockpit(driver: {
     toggleIndoorTestMode,
     flushOfflineNow,
     refreshPermissions,
+    requestBatteryUnrestricted,
   };
 }

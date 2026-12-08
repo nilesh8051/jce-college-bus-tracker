@@ -6,7 +6,8 @@ import {
   JCE_CAMPUS_COORDS,
 } from '@jce/common-services';
 import { onValue, ref, remove, set, update } from 'firebase/database';
-import { getFirebaseDb } from './client';
+import { getFirebaseAuth, getFirebaseDb } from './client';
+import { FIREBASE_CONFIG } from './config';
 
 export function buildDefaultBusMap(): Record<string, BusTelemetry> {
   const map: Record<string, BusTelemetry> = {};
@@ -115,6 +116,48 @@ export async function updateBusTelemetry(
 ): Promise<void> {
   const db = getFirebaseDb();
   await update(ref(db, `buses/${busId}`), payload);
+}
+
+/**
+ * Stateless HTTPS PATCH upload with 5s timeout so Android background / Doze
+ * execution never stalls waiting on a paused WebSocket handshake.
+ */
+export async function updateBusTelemetryFast(
+  busId: string,
+  payload: Partial<BusTelemetry> & {
+    busId: string;
+    latitude: number;
+    longitude: number;
+    timestamp: number;
+    status: string;
+  }
+): Promise<void> {
+  const auth = getFirebaseAuth();
+  if (typeof (auth as unknown as { authStateReady?: () => Promise<void> }).authStateReady === 'function') {
+    await (auth as unknown as { authStateReady: () => Promise<void> }).authStateReady();
+  }
+  const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+  const query = token ? `?auth=${encodeURIComponent(token)}` : '';
+  const url = `${FIREBASE_CONFIG.databaseURL}/buses/${encodeURIComponent(busId)}.json${query}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HTTP-Method-Override': 'PATCH',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`Firebase RTDB REST error ${res.status}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function markBusOffline(busId: string): Promise<void> {

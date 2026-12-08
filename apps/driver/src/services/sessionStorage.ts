@@ -6,7 +6,7 @@ import {
 import {
   incrementTripStats,
   initFirebaseAuthForReactNative,
-  updateBusTelemetry,
+  updateBusTelemetryFast,
 } from '@jce/firebase';
 import {
   createInitialTelemetrySnapshot,
@@ -28,11 +28,13 @@ export const driverOfflineQueue = new OfflineGpsQueue(asyncQueueStorage);
 
 export const firebaseTransportAdapter: DriverTransportAdapter = {
   publishLiveFix: async (busId, payload) => {
-    initFirebaseAuthForReactNative(AsyncStorage);
-    await updateBusTelemetry(busId, payload);
+    const auth = initFirebaseAuthForReactNative(AsyncStorage);
+    await auth.authStateReady();
+    await updateBusTelemetryFast(busId, payload);
   },
   incrementTrip: async (params) => {
-    initFirebaseAuthForReactNative(AsyncStorage);
+    const auth = initFirebaseAuthForReactNative(AsyncStorage);
+    await auth.authStateReady();
     await incrementTripStats(params);
   },
 };

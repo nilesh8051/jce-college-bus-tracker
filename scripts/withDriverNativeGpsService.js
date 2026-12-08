@@ -1,0 +1,1080 @@
+const fs = require('fs');
+const path = require('path');
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withDangerousMod,
+  withMainApplication,
+} = require('@expo/config-plugins');
+
+function buildServiceKotlin(pkgName) {
+  return `package ${pkgName}.gps
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+class JceDriverGpsService : Service() {
+
+  companion object {
+    private const val TAG = "JceDriverGpsService"
+    const val PREFS_NAME = "jce_native_driver_gps_prefs"
+    const val ACTION_START = "${pkgName}.gps.ACTION_START"
+    const val ACTION_STOP = "${pkgName}.gps.ACTION_STOP"
+    const val ACTION_UPDATE_OPTIONS = "${pkgName}.gps.ACTION_UPDATE_OPTIONS"
+    const val ACTION_FLUSH = "${pkgName}.gps.ACTION_FLUSH"
+
+    private const val CHANNEL_ID = "jce_driver_live_gps_channel"
+    private const val NOTIFICATION_ID = 84021
+
+    private const val MIN_UPDATE_INTERVAL_MS = 2500L
+    private const val HEARTBEAT_INTERVAL_MS = 3000L
+    private const val MAX_ACCURACY_PROD_M = 60.0
+    private const val MAX_ACCURACY_TEST_M = 500.0
+    private const val DISTANCE_DELTA_MIN_M = 2.0
+    private const val MAX_PLAUSIBLE_SPEED_KMH = 160.0
+
+    @Volatile
+    var snapshotListener: ((String) -> Unit)? = null
+
+    fun readSnapshotJson(context: Context): String {
+      val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      return buildSnapshotObj(prefs).toString()
+    }
+
+    private fun buildSnapshotObj(prefs: android.content.SharedPreferences): JSONObject {
+      val obj = JSONObject()
+      obj.put("isTracking", prefs.getBoolean("isTracking", false))
+      obj.put("busId", prefs.getString("busId", "") ?: "")
+      obj.put("tripId", prefs.getString("tripId", "") ?: "")
+      obj.put("routeName", prefs.getString("routeName", "") ?: "")
+      obj.put("indoorTestMode", prefs.getBoolean("indoorTestMode", false))
+      obj.put("lastFixTime", prefs.getLong("lastFixTime", 0L).toDouble())
+      if (prefs.getBoolean("hasLastPosition", false)) {
+        val latD = prefs.getString("lastLatitudeStr", null)?.toDoubleOrNull()
+        val lngD = prefs.getString("lastLongitudeStr", null)?.toDoubleOrNull()
+        if (latD != null && lngD != null) {
+          obj.put("lastLatitude", latD)
+          obj.put("lastLongitude", lngD)
+        } else {
+          obj.put("lastLatitude", JSONObject.NULL)
+          obj.put("lastLongitude", JSONObject.NULL)
+        }
+      } else {
+        obj.put("lastLatitude", JSONObject.NULL)
+        obj.put("lastLongitude", JSONObject.NULL)
+      }
+      val acc = prefs.getInt("lastAccuracy", -1)
+      obj.put("lastAccuracy", if (acc >= 0) acc else JSONObject.NULL)
+      obj.put("lastSpeedKmh", prefs.getInt("lastSpeedKmh", 0))
+      val hdg = prefs.getInt("lastHeading", -1)
+      obj.put("lastHeading", if (hdg >= 0) hdg else JSONObject.NULL)
+      obj.put("lastTransmitTime", prefs.getLong("lastTransmitTime", 0L).toDouble())
+      obj.put("transmitCount", prefs.getInt("transmitCount", 0))
+      obj.put("queuedCount", prefs.getInt("queuedCount", 0))
+      obj.put("totalTripDistanceKm", prefs.getFloat("totalTripDistanceKm", 0f).toDouble())
+      obj.put("maxTripSpeedKmh", prefs.getInt("maxTripSpeedKmh", 0))
+      obj.put("transmissionState", prefs.getString("transmissionState", "IDLE") ?: "IDLE")
+      val err = prefs.getString("lastError", null)
+      obj.put("lastError", err ?: JSONObject.NULL)
+      return obj
+    }
+  }
+
+  private lateinit var fusedClient: FusedLocationProviderClient
+  private var looperThread: HandlerThread? = null
+  private val workerExecutor = Executors.newSingleThreadExecutor()
+  private var watchdogExecutor: ScheduledExecutorService? = null
+  private var wakeLock: PowerManager.WakeLock? = null
+  private var locationCallback: LocationCallback? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    fusedClient = LocationServices.getFusedLocationProviderClient(this)
+  }
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val action = intent?.action
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    if (action == ACTION_STOP) {
+      workerExecutor.execute {
+        performStopAndCleanup(prefs)
+        Handler(Looper.getMainLooper()).post {
+          ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+          stopSelf()
+        }
+      }
+      return START_NOT_STICKY
+    }
+
+    if (action == ACTION_UPDATE_OPTIONS && intent != null) {
+      val editor = prefs.edit()
+      if (intent.hasExtra("indoorTestMode")) {
+        editor.putBoolean("indoorTestMode", intent.getBooleanExtra("indoorTestMode", false))
+      }
+      val newToken = intent.getStringExtra("idToken")
+      if (!newToken.isNullOrEmpty()) {
+        editor.putString("idToken", newToken)
+        editor.putLong("tokenExpiryMs", System.currentTimeMillis() + 55 * 60 * 1000L)
+      }
+      val newRefresh = intent.getStringExtra("refreshToken")
+      if (!newRefresh.isNullOrEmpty()) {
+        editor.putString("refreshToken", newRefresh)
+      }
+      editor.apply()
+      emitSnapshot(prefs)
+      return START_STICKY
+    }
+
+    if (action == ACTION_FLUSH) {
+      workerExecutor.execute {
+        flushOfflineQueueInternal(prefs)
+        emitSnapshot(prefs)
+      }
+      return START_STICKY
+    }
+
+    if (action == ACTION_START && intent != null) {
+      prefs.edit()
+        .putBoolean("isTracking", true)
+        .putString("busId", intent.getStringExtra("busId") ?: "")
+        .putString("tripId", intent.getStringExtra("tripId") ?: "")
+        .putString("routeName", intent.getStringExtra("routeName") ?: "Assigned Route")
+        .putString("driverUid", intent.getStringExtra("driverUid") ?: "")
+        .putString("driverEmail", intent.getStringExtra("driverEmail") ?: "")
+        .putBoolean("indoorTestMode", intent.getBooleanExtra("indoorTestMode", false))
+        .putString("databaseUrl", intent.getStringExtra("databaseUrl") ?: "")
+        .putString("apiKey", intent.getStringExtra("apiKey") ?: "")
+        .putString("idToken", intent.getStringExtra("idToken") ?: "")
+        .putString("refreshToken", intent.getStringExtra("refreshToken") ?: "")
+        .putLong("tokenExpiryMs", System.currentTimeMillis() + 55 * 60 * 1000L)
+        .putLong("lastFixTime", 0L)
+        .putBoolean("hasLastPosition", false)
+        .putInt("lastAccuracy", -1)
+        .putInt("lastSpeedKmh", 0)
+        .putInt("lastHeading", -1)
+        .putLong("lastTransmitTime", 0L)
+        .putInt("transmitCount", 0)
+        .putInt("queuedCount", 0)
+        .putFloat("totalTripDistanceKm", 0f)
+        .putInt("maxTripSpeedKmh", 0)
+        .putString("transmissionState", "READY")
+        .putString("lastError", null)
+        .putString("offlineQueueJson", "[]")
+        .apply()
+    }
+
+    // Also supports START_STICKY OS restart when isTracking was true
+    if (!prefs.getBoolean("isTracking", false)) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
+
+    startAsForegroundService(prefs)
+    acquireCpuWakeLock()
+    startFusedLocationStream()
+    startWatchdog(prefs)
+    emitSnapshot(prefs)
+
+    return START_STICKY
+  }
+
+  override fun onDestroy() {
+    stopFusedLocationStream()
+    stopWatchdog()
+    releaseCpuWakeLock()
+    super.onDestroy()
+  }
+
+  private fun startAsForegroundService(prefs: android.content.SharedPreferences) {
+    val busId = prefs.getString("busId", "BUS") ?: "BUS"
+    val routeName = prefs.getString("routeName", "Assigned Route") ?: "Assigned Route"
+    val body = "Broadcasting $routeName GPS every 3s (lock-screen safe)"
+    val notification = buildNotification("JCE Driver • \${busId.replace('_', ' ')} LIVE", body)
+
+    val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+    } else {
+      0
+    }
+    try {
+      ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
+    } catch (sec: SecurityException) {
+      Log.e(TAG, "Cannot start location foreground service without permission", sec)
+      prefs.edit().putBoolean("isTracking", false).putString("lastError", "Location permission required").apply()
+      stopSelf()
+    }
+  }
+
+  private fun updateNotificationStatus(prefs: android.content.SharedPreferences) {
+    val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    val busId = prefs.getString("busId", "BUS") ?: "BUS"
+    val speed = prefs.getInt("lastSpeedKmh", 0)
+    val acc = prefs.getInt("lastAccuracy", -1)
+    val count = prefs.getInt("transmitCount", 0)
+    val queued = prefs.getInt("queuedCount", 0)
+    val accLabel = if (acc >= 0) "±\${acc}m" else "--"
+    val body = if (queued > 0) {
+      "Offline buffered ($queued pts) • $speed km/h • $accLabel"
+    } else {
+      "LIVE • $speed km/h • $accLabel • $count uploads"
+    }
+    mgr.notify(
+      NOTIFICATION_ID,
+      buildNotification("JCE Driver • \${busId.replace('_', ' ')} LIVE", body)
+    )
+  }
+
+  private fun buildNotification(title: String, body: String): Notification {
+    val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mgr != null) {
+      if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
+        val ch = NotificationChannel(
+          CHANNEL_ID,
+          "JCE Live Bus GPS Service",
+          NotificationManager.IMPORTANCE_LOW
+        )
+        ch.description = "Maintains 3-second GPS tracking while phone screen is locked"
+        ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        mgr.createNotificationChannel(ch)
+      }
+    }
+
+    val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+    }
+    val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+    val contentIntent = if (launchIntent != null) {
+      PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
+    } else null
+
+    return NotificationCompat.Builder(this, CHANNEL_ID)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setSmallIcon(applicationInfo.icon)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setCategory(NotificationCompat.CATEGORY_SERVICE)
+      .apply {
+        if (contentIntent != null) setContentIntent(contentIntent)
+      }
+      .build()
+  }
+
+  private fun acquireCpuWakeLock() {
+    if (wakeLock?.isHeld == true) return
+    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JceDriver::LiveGpsWakeLock").apply {
+      setReferenceCounted(false)
+      acquire(12 * 60 * 60 * 1000L)
+    }
+  }
+
+  private fun releaseCpuWakeLock() {
+    try {
+      if (wakeLock?.isHeld == true) wakeLock?.release()
+    } catch (_: Throwable) {
+    }
+    wakeLock = null
+  }
+
+  private fun hasLocationPermission(): Boolean {
+    val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+    val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+    return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
+  }
+
+  private fun startFusedLocationStream() {
+    if (locationCallback != null) return
+    if (!hasLocationPermission()) {
+      Log.w(TAG, "Missing location permission for foreground GPS service.")
+      return
+    }
+
+    val thread = HandlerThread("JceDriverGpsLooper").apply { start() }
+    looperThread = thread
+
+    val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L)
+      .setMinUpdateIntervalMillis(2500L)
+      .setMaxUpdateDelayMillis(0L)
+      .setMinUpdateDistanceMeters(0f)
+      .build()
+
+    val cb = object : LocationCallback() {
+      override fun onLocationResult(result: LocationResult) {
+        val list = result.locations
+        if (list.isEmpty()) return
+        workerExecutor.execute {
+          val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          for (loc in list) {
+            processNativeFix(prefs, loc)
+          }
+        }
+      }
+    }
+    locationCallback = cb
+
+    try {
+      fusedClient.requestLocationUpdates(request, cb, thread.looper)
+    } catch (sec: SecurityException) {
+      Log.e(TAG, "SecurityException requesting location updates", sec)
+    }
+  }
+
+  private fun stopFusedLocationStream() {
+    locationCallback?.let { cb ->
+      try {
+        fusedClient.removeLocationUpdates(cb)
+      } catch (_: Throwable) {
+      }
+    }
+    locationCallback = null
+    looperThread?.quitSafely()
+    looperThread = null
+  }
+
+  private fun startWatchdog(prefs: android.content.SharedPreferences) {
+    if (watchdogExecutor != null) return
+    val exec = Executors.newSingleThreadScheduledExecutor()
+    watchdogExecutor = exec
+    exec.scheduleAtFixedRate({
+      try {
+        if (!prefs.getBoolean("isTracking", false)) return@scheduleAtFixedRate
+        if (!hasLocationPermission()) return@scheduleAtFixedRate
+        val lastFix = prefs.getLong("lastFixTime", 0L)
+        if (System.currentTimeMillis() - lastFix < 3500L) return@scheduleAtFixedRate
+
+        fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+          .addOnSuccessListener { loc ->
+            if (loc != null) {
+              workerExecutor.execute {
+                processNativeFix(prefs, loc)
+              }
+            }
+          }
+      } catch (_: Throwable) {
+      }
+    }, 3500L, 3200L, TimeUnit.MILLISECONDS)
+  }
+
+  private fun stopWatchdog() {
+    watchdogExecutor?.shutdownNow()
+    watchdogExecutor = null
+  }
+
+  private fun processNativeFix(prefs: android.content.SharedPreferences, loc: Location) {
+    if (!prefs.getBoolean("isTracking", false)) return
+    val busId = prefs.getString("busId", "") ?: ""
+    if (busId.isEmpty()) return
+
+    var lat = loc.latitude
+    var lng = loc.longitude
+    if (lat.isNaN() || lng.isNaN() || (lat == 0.0 && lng == 0.0) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return
+    }
+
+    val rawAcc = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 999.0
+    val rawSpeedMs = if (loc.hasSpeed()) max(0.0, loc.speed.toDouble()) else 0.0
+    val rawHeading = if (loc.hasBearing() && rawSpeedMs >= 1.2) loc.bearing.toDouble() else -1.0
+    val fixTs = max(System.currentTimeMillis(), prefs.getLong("lastFixTime", 0L) + 1L)
+
+    val hasLast = prefs.getBoolean("hasLastPosition", false)
+    val lastLat = prefs.getString("lastLatitudeStr", null)?.toDoubleOrNull() ?: 0.0
+    val lastLng = prefs.getString("lastLongitudeStr", null)?.toDoubleOrNull() ?: 0.0
+    val lastAcc = prefs.getInt("lastAccuracy", -1)
+    val lastHeading = prefs.getInt("lastHeading", -1)
+    val transmitCount = prefs.getInt("transmitCount", 0)
+    val lastTransmit = prefs.getLong("lastTransmitTime", 0L)
+    val indoorTest = prefs.getBoolean("indoorTestMode", false)
+
+    // Stabilize stationary drift & heading
+    var finalSpeedMs = rawSpeedMs
+    var finalHeading = if (rawHeading >= 0) ((rawHeading.roundToInt() % 360) + 360) % 360 else lastHeading
+    if (hasLast) {
+      val dist = haversineMeters(lastLat, lastLng, lat, lng)
+      val anchorRadius = max(4.0, min(12.0, rawAcc * 0.4))
+      val sharper = lastAcc > 0 && rawAcc <= lastAcc * 0.7
+      if (rawSpeedMs < 0.8 && dist < anchorRadius && !sharper) {
+        lat = lastLat
+        lng = lastLng
+        finalSpeedMs = 0.0
+      } else {
+        if (rawAcc > 25.0 && dist < 50.0) {
+          lat = lastLat * 0.25 + lat * 0.75
+          lng = lastLng * 0.25 + lng * 0.75
+        }
+        if (rawHeading < 0) {
+          val bearing = computeBearing(lastLat, lastLng, lat, lng, 2.0)
+          if (bearing >= 0) finalHeading = bearing
+        }
+      }
+    }
+
+    val speedKmh = (finalSpeedMs * 3.6).roundToInt()
+    val maxSpeed = max(prefs.getInt("maxTripSpeedKmh", 0), speedKmh)
+    val accRounded = rawAcc.roundToInt()
+
+    // Always update HUD telemetry immediately
+    prefs.edit()
+      .putLong("lastFixTime", fixTs)
+      .putInt("lastAccuracy", accRounded)
+      .putInt("lastSpeedKmh", speedKmh)
+      .putInt("maxTripSpeedKmh", maxSpeed)
+      .putString("lastLatitudeStr", lat.toString())
+      .putString("lastLongitudeStr", lng.toString())
+      .putBoolean("hasLastPosition", true)
+      .putInt("lastHeading", finalHeading)
+      .apply()
+
+    val maxAccThreshold = if (indoorTest) MAX_ACCURACY_TEST_M else MAX_ACCURACY_PROD_M
+    if (rawAcc > maxAccThreshold) {
+      prefs.edit().putString("transmissionState", "WAITING_ACCURACY").apply()
+      emitSnapshot(prefs)
+      return
+    }
+
+    val timeElapsed = fixTs - lastTransmit
+    if (transmitCount > 0 && timeElapsed < MIN_UPDATE_INTERVAL_MS) {
+      emitSnapshot(prefs)
+      return
+    }
+
+    val distDelta = if (transmitCount > 0 && hasLast) haversineMeters(lastLat, lastLng, lat, lng) else 0.0
+    if (transmitCount > 0 && hasLast && timeElapsed > 0L && timeElapsed < 60_000L && distDelta > 150.0) {
+      val impliedKmh = (distDelta / (timeElapsed / 1000.0)) * 3.6
+      if (impliedKmh > MAX_PLAUSIBLE_SPEED_KMH) {
+        emitSnapshot(prefs)
+        return
+      }
+    }
+
+    val shouldTransmit = transmitCount == 0 || distDelta >= DISTANCE_DELTA_MIN_M || timeElapsed >= HEARTBEAT_INTERVAL_MS
+    if (!shouldTransmit) {
+      emitSnapshot(prefs)
+      return
+    }
+
+    val stepKm = if (distDelta > 0.0 && distDelta < 2000.0) distDelta / 1000.0 else 0.0
+    val driverUid = prefs.getString("driverUid", "") ?: ""
+    val driverEmail = prefs.getString("driverEmail", "") ?: ""
+
+    val payload = JSONObject().apply {
+      put("busId", busId)
+      put("latitude", Math.round(lat * 1_000_000.0) / 1_000_000.0)
+      put("longitude", Math.round(lng * 1_000_000.0) / 1_000_000.0)
+      put("accuracy", accRounded)
+      put("speed", min(250, max(0, speedKmh)))
+      if (finalHeading >= 0) put("heading", finalHeading) else put("heading", JSONObject.NULL)
+      put("timestamp", fixTs)
+      put("status", "live")
+      put("active", true)
+      if (driverUid.isNotEmpty()) put("driverUid", driverUid)
+      put("driverEmail", driverEmail)
+      put("indoorTest", indoorTest)
+      put("isOfflineSync", false)
+    }
+
+    // Flush any queued offline points first
+    flushOfflineQueueInternal(prefs)
+
+    val uploadOk = patchBusTelemetryRest(prefs, busId, payload)
+    val prevDistKm = prefs.getFloat("totalTripDistanceKm", 0f).toDouble()
+    val nextDistKm = ((prevDistKm + stepKm) * 1000.0).roundToInt() / 1000.0
+
+    if (uploadOk) {
+      prefs.edit()
+        .putLong("lastTransmitTime", fixTs)
+        .putInt("transmitCount", prefs.getInt("transmitCount", 0) + 1)
+        .putFloat("totalTripDistanceKm", nextDistKm.toFloat())
+        .putString("transmissionState", "TRANSMITTING")
+        .putString("lastError", null)
+        .apply()
+    } else {
+      enqueueOfflinePoint(prefs, payload)
+      prefs.edit()
+        .putLong("lastTransmitTime", fixTs)
+        .putFloat("totalTripDistanceKm", nextDistKm.toFloat())
+        .putString("transmissionState", "QUEUED_OFFLINE")
+        .apply()
+    }
+
+    updateNotificationStatus(prefs)
+    emitSnapshot(prefs)
+  }
+
+  private fun enqueueOfflinePoint(prefs: android.content.SharedPreferences, pt: JSONObject) {
+    try {
+      val arr = JSONArray(prefs.getString("offlineQueueJson", "[]") ?: "[]")
+      arr.put(pt)
+      // Cap at latest 500 points
+      val trimmed = if (arr.length() > 500) {
+        val next = JSONArray()
+        for (i in (arr.length() - 500) until arr.length()) next.put(arr.get(i))
+        next
+      } else arr
+      prefs.edit()
+        .putString("offlineQueueJson", trimmed.toString())
+        .putInt("queuedCount", trimmed.length())
+        .apply()
+    } catch (_: Throwable) {
+    }
+  }
+
+  private fun flushOfflineQueueInternal(prefs: android.content.SharedPreferences) {
+    val busId = prefs.getString("busId", "") ?: ""
+    if (busId.isEmpty()) return
+    try {
+      val arr = JSONArray(prefs.getString("offlineQueueJson", "[]") ?: "[]")
+      if (arr.length() == 0) return
+      val latest = arr.getJSONObject(arr.length() - 1)
+      latest.put("isOfflineSync", true)
+      if (patchBusTelemetryRest(prefs, busId, latest)) {
+        prefs.edit()
+          .putString("offlineQueueJson", "[]")
+          .putInt("queuedCount", 0)
+          .putInt("transmitCount", prefs.getInt("transmitCount", 0) + arr.length())
+          .putString("lastError", null)
+          .apply()
+      }
+    } catch (_: Throwable) {
+    }
+  }
+
+  private fun performStopAndCleanup(prefs: android.content.SharedPreferences) {
+    prefs.edit().putBoolean("isTracking", false).apply()
+    flushOfflineQueueInternal(prefs)
+
+    val busId = prefs.getString("busId", "") ?: ""
+    val hasLast = prefs.getBoolean("hasLastPosition", false)
+    val lat = if (hasLast) (prefs.getString("lastLatitudeStr", null)?.toDoubleOrNull() ?: 15.796169) else 15.796169
+    val lng = if (hasLast) (prefs.getString("lastLongitudeStr", null)?.toDoubleOrNull() ?: 74.473989) else 74.473989
+
+    if (busId.isNotEmpty()) {
+      val offlinePayload = JSONObject().apply {
+        put("busId", busId)
+        put("latitude", Math.round(lat * 1_000_000.0) / 1_000_000.0)
+        put("longitude", Math.round(lng * 1_000_000.0) / 1_000_000.0)
+        put("timestamp", System.currentTimeMillis())
+        put("status", "offline")
+        put("active", false)
+        val driverUid = prefs.getString("driverUid", "") ?: ""
+        if (driverUid.isNotEmpty()) put("driverUid", driverUid)
+      }
+      patchBusTelemetryRest(prefs, busId, offlinePayload)
+    }
+
+    prefs.edit().putString("transmissionState", "STOPPED").apply()
+    emitSnapshot(prefs)
+  }
+
+  private fun ensureFreshIdToken(prefs: android.content.SharedPreferences, forceRefresh: Boolean = false): String? {
+    val currentToken = prefs.getString("idToken", "") ?: ""
+    val expiryMs = prefs.getLong("tokenExpiryMs", 0L)
+    if (!forceRefresh && currentToken.isNotEmpty() && System.currentTimeMillis() < expiryMs - 120_000L) {
+      return currentToken
+    }
+
+    val refreshToken = prefs.getString("refreshToken", "") ?: ""
+    val apiKey = prefs.getString("apiKey", "") ?: ""
+    if (refreshToken.isEmpty() || apiKey.isEmpty()) {
+      return if (currentToken.isNotEmpty()) currentToken else null
+    }
+
+    var conn: HttpURLConnection? = null
+    try {
+      val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+      val url = URL("https://securetoken.googleapis.com/v1/token?key=$encodedKey")
+      conn = (url.openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 5000
+        readTimeout = 5000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+      }
+      val encodedRefresh = URLEncoder.encode(refreshToken, "UTF-8")
+      val body = "grant_type=refresh_token&refresh_token=$encodedRefresh"
+      OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+
+      if (conn.responseCode in 200..299) {
+        val respText = conn.inputStream.bufferedReader().use { it.readText() }
+        val json = JSONObject(respText)
+        val nextId = json.optString("id_token", "")
+        val nextRefresh = json.optString("refresh_token", refreshToken)
+        val expiresSec = json.optString("expires_in", "3600").toLongOrNull() ?: 3600L
+        if (nextId.isNotEmpty()) {
+          prefs.edit()
+            .putString("idToken", nextId)
+            .putString("refreshToken", nextRefresh)
+            .putLong("tokenExpiryMs", System.currentTimeMillis() + expiresSec * 1000L)
+            .apply()
+          return nextId
+        }
+      }
+    } catch (e: Throwable) {
+      Log.w(TAG, "Token refresh skipped/offline: \${e.message}")
+    } finally {
+      conn?.disconnect()
+    }
+    return if (currentToken.isNotEmpty()) currentToken else null
+  }
+
+  private fun patchBusTelemetryRest(
+    prefs: android.content.SharedPreferences,
+    busId: String,
+    payload: JSONObject,
+    retriedAuth: Boolean = false
+  ): Boolean {
+    val dbUrl = (prefs.getString("databaseUrl", "") ?: "").trimEnd('/')
+    if (dbUrl.isEmpty()) return false
+
+    val token = ensureFreshIdToken(prefs, forceRefresh = retriedAuth)
+    val authQuery = if (!token.isNullOrEmpty()) "?auth=" + URLEncoder.encode(token, "UTF-8") else ""
+    var conn: HttpURLConnection? = null
+    try {
+      val url = URL("$dbUrl/buses/$busId.json$authQuery")
+      conn = (url.openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 5000
+        readTimeout = 5000
+        doOutput = true
+        setRequestProperty("X-HTTP-Method-Override", "PATCH")
+        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+      }
+      OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
+        it.write(payload.toString())
+      }
+      val code = conn.responseCode
+      if (code in 200..299) {
+        return true
+      }
+      if ((code == 401 || code == 403) && !retriedAuth) {
+        conn.disconnect()
+        return patchBusTelemetryRest(prefs, busId, payload, retriedAuth = true)
+      }
+      prefs.edit().putString("lastError", "Firebase HTTP $code").apply()
+      return false
+    } catch (e: Throwable) {
+      prefs.edit().putString("lastError", e.message ?: "Offline waiting for signal").apply()
+      return false
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  private fun emitSnapshot(prefs: android.content.SharedPreferences) {
+    snapshotListener?.invoke(buildSnapshotObj(prefs).toString())
+  }
+
+  private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val r = 6371000.0
+    val phi1 = Math.toRadians(lat1)
+    val phi2 = Math.toRadians(lat2)
+    val dPhi = Math.toRadians(lat2 - lat1)
+    val dLambda = Math.toRadians(lon2 - lon1)
+    val a = sin(dPhi / 2) * sin(dPhi / 2) +
+      cos(phi1) * cos(phi2) * sin(dLambda / 2) * sin(dLambda / 2)
+    val c = 2 * atan2(sqrt(a), sqrt(1.0 - a))
+    return r * c
+  }
+
+  private fun computeBearing(
+    lat1: Double,
+    lon1: Double,
+    lat2: Double,
+    lon2: Double,
+    minDistM: Double
+  ): Int {
+    if (haversineMeters(lat1, lon1, lat2, lon2) < minDistM) return -1
+    val phi1 = Math.toRadians(lat1)
+    val phi2 = Math.toRadians(lat2)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val y = sin(dLon) * cos(phi2)
+    val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLon)
+    val deg = Math.toDegrees(atan2(y, x)).roundToInt()
+    return (deg + 360) % 360
+  }
+}
+`;
+}
+
+function buildModuleKotlin(pkgName) {
+  return `package ${pkgName}.gps
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import org.json.JSONObject
+
+class JceDriverGpsModule(private val reactContext: ReactApplicationContext) :
+  ReactContextBaseJavaModule(reactContext) {
+
+  override fun getName(): String = "JceDriverGps"
+
+  override fun initialize() {
+    super.initialize()
+    JceDriverGpsService.snapshotListener = { jsonString ->
+      if (reactContext.hasActiveReactInstance()) {
+        try {
+          val map = jsonToWritableMap(JSONObject(jsonString))
+          reactContext
+            .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+            .emit("JceDriverGpsSnapshot", map)
+        } catch (_: Throwable) {
+        }
+      }
+    }
+  }
+
+  override fun invalidate() {
+    JceDriverGpsService.snapshotListener = null
+    super.invalidate()
+  }
+
+  @ReactMethod
+  fun addListener(eventName: String) {
+    // Required for RN EventEmitter
+  }
+
+  @ReactMethod
+  fun removeListeners(count: Int) {
+    // Required for RN EventEmitter
+  }
+
+  @ReactMethod
+  fun startTracking(config: ReadableMap, promise: Promise) {
+    try {
+      val intent = Intent(reactContext, JceDriverGpsService::class.java).apply {
+        action = JceDriverGpsService.ACTION_START
+        putExtra("busId", config.getString("busId") ?: "")
+        putExtra("tripId", config.getString("tripId") ?: "")
+        putExtra("routeName", config.getString("routeName") ?: "Assigned Route")
+        putExtra("driverUid", config.getString("driverUid") ?: "")
+        putExtra("driverEmail", config.getString("driverEmail") ?: "")
+        putExtra(
+          "indoorTestMode",
+          if (config.hasKey("indoorTestMode")) config.getBoolean("indoorTestMode") else false
+        )
+        putExtra("databaseUrl", config.getString("databaseUrl") ?: "")
+        putExtra("apiKey", config.getString("apiKey") ?: "")
+        putExtra("idToken", config.getString("idToken") ?: "")
+        putExtra("refreshToken", config.getString("refreshToken") ?: "")
+      }
+      ContextCompat.startForegroundService(reactContext, intent)
+      promise.resolve(true)
+    } catch (e: Throwable) {
+      promise.reject("GPS_START_ERR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun stopTracking(promise: Promise) {
+    try {
+      val intent = Intent(reactContext, JceDriverGpsService::class.java).apply {
+        action = JceDriverGpsService.ACTION_STOP
+      }
+      reactContext.startService(intent)
+      promise.resolve(jsonToWritableMap(JSONObject(JceDriverGpsService.readSnapshotJson(reactContext))))
+    } catch (e: Throwable) {
+      promise.reject("GPS_STOP_ERR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun updateOptions(options: ReadableMap, promise: Promise) {
+    try {
+      val intent = Intent(reactContext, JceDriverGpsService::class.java).apply {
+        action = JceDriverGpsService.ACTION_UPDATE_OPTIONS
+        if (options.hasKey("indoorTestMode")) {
+          putExtra("indoorTestMode", options.getBoolean("indoorTestMode"))
+        }
+        if (options.hasKey("idToken")) {
+          putExtra("idToken", options.getString("idToken") ?: "")
+        }
+        if (options.hasKey("refreshToken")) {
+          putExtra("refreshToken", options.getString("refreshToken") ?: "")
+        }
+      }
+      reactContext.startService(intent)
+      promise.resolve(true)
+    } catch (e: Throwable) {
+      promise.reject("GPS_OPT_ERR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun flushOfflineQueue(promise: Promise) {
+    try {
+      val intent = Intent(reactContext, JceDriverGpsService::class.java).apply {
+        action = JceDriverGpsService.ACTION_FLUSH
+      }
+      reactContext.startService(intent)
+      promise.resolve(true)
+    } catch (e: Throwable) {
+      promise.reject("GPS_FLUSH_ERR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun getSnapshot(promise: Promise) {
+    try {
+      val json = JceDriverGpsService.readSnapshotJson(reactContext)
+      promise.resolve(jsonToWritableMap(JSONObject(json)))
+    } catch (e: Throwable) {
+      promise.reject("GPS_SNAP_ERR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun isIgnoringBatteryOptimizations(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+        promise.resolve(true)
+        return
+      }
+      val pm = reactContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      val ignoring = pm?.isIgnoringBatteryOptimizations(reactContext.packageName) ?: true
+      promise.resolve(ignoring)
+    } catch (e: Throwable) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun requestIgnoreBatteryOptimizations(promise: Promise) {
+    try {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+        promise.resolve(true)
+        return
+      }
+      val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        data = Uri.parse("package:\${reactContext.packageName}")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      reactContext.startActivity(intent)
+      promise.resolve(true)
+    } catch (e: Throwable) {
+      try {
+        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        reactContext.startActivity(fallback)
+        promise.resolve(true)
+      } catch (inner: Throwable) {
+        promise.reject("BATTERY_OPT_ERR", inner.message, inner)
+      }
+    }
+  }
+
+  private fun jsonToWritableMap(json: JSONObject): WritableMap {
+    val map = Arguments.createMap()
+    val keys = json.keys()
+    while (keys.hasNext()) {
+      val key = keys.next()
+      val v = json.opt(key)
+      when (v) {
+        null, JSONObject.NULL -> map.putNull(key)
+        is Boolean -> map.putBoolean(key, v)
+        is Int -> map.putInt(key, v)
+        is Long -> map.putDouble(key, v.toDouble())
+        is Double -> map.putDouble(key, v)
+        is Float -> map.putDouble(key, v.toDouble())
+        else -> map.putString(key, v.toString())
+      }
+    }
+    return map
+  }
+}
+`;
+}
+
+function buildPackageKotlin(pkgName) {
+  return `package ${pkgName}.gps
+
+import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.uimanager.ViewManager
+
+class JceDriverGpsPackage : ReactPackage {
+  override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
+    listOf(JceDriverGpsModule(reactContext))
+
+  override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
+    emptyList()
+}
+`;
+}
+
+/**
+ * Generates and registers a native Android Foreground Location Service
+ * (`JceDriverGpsService`) that maintains 3-second FusedLocation updates and
+ * stateless HTTPS Firebase uploads even when the screen is locked or app is backgrounded.
+ */
+function withDriverNativeGpsService(config) {
+  const pkgName = config.android?.package || 'com.jce.bustracker.driver';
+
+  config = withAndroidManifest(config, (mod) => {
+    const manifest = mod.modResults.manifest;
+
+    manifest['uses-permission'] = manifest['uses-permission'] || [];
+    const reqPerm = 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS';
+    if (!manifest['uses-permission'].some((p) => p.$?.['android:name'] === reqPerm)) {
+      manifest['uses-permission'].push({ $: { 'android:name': reqPerm } });
+    }
+
+    const app = manifest.application?.[0];
+    if (app) {
+      app.service = app.service || [];
+      const serviceName = '.gps.JceDriverGpsService';
+      if (!app.service.some((s) => s.$?.['android:name'] === serviceName)) {
+        app.service.push({
+          $: {
+            'android:name': serviceName,
+            'android:enabled': 'true',
+            'android:exported': 'false',
+            'android:foregroundServiceType': 'location',
+            'android:stopWithTask': 'false',
+          },
+        });
+      }
+    }
+
+    return mod;
+  });
+
+  config = withAppBuildGradle(config, (mod) => {
+    if (mod.modResults.language === 'groovy') {
+      let contents = mod.modResults.contents;
+      const gmsDep = 'implementation("com.google.android.gms:play-services-location:21.0.1")';
+      if (!contents.includes('play-services-location')) {
+        contents = contents.replace(
+          /dependencies\s*\{/,
+          `dependencies {\n    ${gmsDep}`
+        );
+        mod.modResults.contents = contents;
+      }
+    }
+    return mod;
+  });
+
+  config = withMainApplication(config, (mod) => {
+    let contents = mod.modResults.contents;
+    const importStmt = `import ${pkgName}.gps.JceDriverGpsPackage`;
+    if (!contents.includes(importStmt)) {
+      contents = contents.replace(
+        /package\s+[\w.]+/,
+        (match) => `${match}\n\n${importStmt}`
+      );
+    }
+    if (!contents.includes('JceDriverGpsPackage()')) {
+      if (/val packages = PackageList\(this\)\.packages/.test(contents)) {
+        contents = contents.replace(
+          /val packages = PackageList\(this\)\.packages/,
+          'val packages = PackageList(this).packages\n            packages.add(JceDriverGpsPackage())'
+        );
+      } else {
+        contents = contents.replace(
+          /PackageList\(this\)\.packages\.apply\s*\{/,
+          'PackageList(this).packages.apply {\n              add(JceDriverGpsPackage())'
+        );
+      }
+    }
+    mod.modResults.contents = contents;
+    return mod;
+  });
+
+  config = withDangerousMod(config, [
+    'android',
+    async (mod) => {
+      const pkgPath = pkgName.replace(/\./g, path.sep);
+      const targetDir = path.join(
+        mod.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'java',
+        pkgPath,
+        'gps'
+      );
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(targetDir, 'JceDriverGpsService.kt'),
+        buildServiceKotlin(pkgName),
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(targetDir, 'JceDriverGpsModule.kt'),
+        buildModuleKotlin(pkgName),
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(targetDir, 'JceDriverGpsPackage.kt'),
+        buildPackageKotlin(pkgName),
+        'utf8'
+      );
+      return mod;
+    },
+  ]);
+
+  return config;
+}
+
+module.exports = withDriverNativeGpsService;
