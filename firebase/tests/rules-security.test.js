@@ -18,17 +18,21 @@ test('admins node forbids all client writes to prevent self-promotion', () => {
   assert.match(rules.admins['.read'], /admins.*active.*=== true/);
 });
 
-test('drivers node enforces bus isolation and admin-only writes', () => {
-  assert.match(rules.drivers.$uid['.write'], /admins.*active.*=== true/);
+test('drivers node enforces bus isolation, approval gate, and admin-only approval writes', () => {
+  const driverWrite = rules.drivers.$uid['.write'];
+  assert.match(driverWrite, /admins.*active.*=== true/);
+  assert.match(driverWrite, /approvalStatus.*=== 'pending'/);
   assert.match(rules.buses.$busId['.write'], /drivers.*busId.*=== \$busId/);
+  assert.match(rules.buses.$busId['.write'], /approvalStatus.*!== 'pending'/);
   assert.match(rules.buses.$busId['.validate'], /driverUid.*=== auth\.uid/);
 });
 
-test('students node prevents role escalation, deletion bypass, and email spoofing', () => {
+test('students node prevents self-approval, role escalation, deletion bypass, and email spoofing', () => {
   const writeRule = rules.students.$uid['.write'];
   assert.match(writeRule, /newData\.exists\(\)/);
   assert.match(writeRule, /auth\.token\.email/);
   assert.match(writeRule, /role.*=== 'student'/);
+  assert.match(writeRule, /approvalStatus.*=== 'pending'/);
   assert.match(writeRule, /data\.child\('active'\)\.val\(\)/);
 });
 

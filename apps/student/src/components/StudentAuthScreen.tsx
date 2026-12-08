@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { INITIAL_BUSES } from '@jce/common-services';
+import { BusTelemetry, INITIAL_BUSES } from '@jce/common-services';
 import {
   formatFirebaseAuthError,
   registerStudentAccount,
@@ -26,18 +26,34 @@ import {
   JceButton,
 } from '@jce/shared-ui';
 
+const JCE_BRANCHES = [
+  'CSE',
+  'ISE',
+  'ECE',
+  'AIML',
+  'ME',
+  'CIVIL',
+  'MBA',
+  'MCA',
+  'OTHER',
+];
+
 interface StudentAuthScreenProps {
+  buses?: BusTelemetry[];
   allowGuest: boolean;
   onContinueAsGuest: () => void;
 }
 
 export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
+  buses,
   allowGuest,
   onContinueAsGuest,
 }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [name, setName] = useState('');
   const [usn, setUsn] = useState('');
+  const [phone, setPhone] = useState('');
+  const [branch, setBranch] = useState('CSE');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [preferredBusId, setPreferredBusId] = useState('BUS_01');
@@ -45,6 +61,15 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const busOptions =
+    buses && buses.length > 0
+      ? buses.map((b) => ({
+          id: b.busId,
+          name: b.name || b.busId,
+          route: b.route || 'Assigned Route',
+        }))
+      : INITIAL_BUSES;
 
   const handleSubmit = async () => {
     setError(null);
@@ -60,9 +85,20 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
       return;
     }
 
-    if (mode === 'register' && !name.trim()) {
-      setError('Please enter your full name.');
-      return;
+    if (mode === 'register') {
+      if (!name.trim()) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (!usn.trim()) {
+        setError('Please enter your JCE USN / College ID.');
+        return;
+      }
+      const digits = phone.replace(/\D/g, '');
+      if (digits.length < 10) {
+        setError('Please enter a valid 10-digit mobile number.');
+        return;
+      }
     }
 
     setLoading(true);
@@ -75,6 +111,8 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
           email,
           password,
           usn,
+          phone,
+          branch,
           preferredBusId,
         });
       } else {
@@ -151,32 +189,74 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
 
           {mode === 'register' ? (
             <>
-              <Text style={styles.label}>FULL NAME</Text>
+              <ErrorBanner
+                message="Only authorized JCE students can access tracking. New registrations require Fleet Admin approval."
+                tone="warning"
+              />
+
+              <Text style={styles.label}>FULL NAME *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Enter your name"
+                placeholder="Enter your full name"
                 placeholderTextColor={JCE_COLORS.textMuted}
                 value={name}
                 onChangeText={setName}
               />
 
-              <Text style={styles.label}>USN / STUDENT ID (OPTIONAL)</Text>
+              <Text style={styles.label}>USN / COLLEGE ID *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. 2JI23CV001"
+                placeholder="e.g. 2JI23CS045"
                 placeholderTextColor={JCE_COLORS.textMuted}
                 autoCapitalize="characters"
                 value={usn}
                 onChangeText={setUsn}
               />
 
-              <Text style={styles.label}>PREFERRED BUS</Text>
+              <Text style={styles.label}>MOBILE NUMBER *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="10-digit mobile number"
+                placeholderTextColor={JCE_COLORS.textMuted}
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={setPhone}
+              />
+
+              <Text style={styles.label}>BRANCH / DEPARTMENT *</Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.busChipsRow}
               >
-                {INITIAL_BUSES.map((b) => {
+                {JCE_BRANCHES.map((br) => {
+                  const active = branch === br;
+                  return (
+                    <TouchableOpacity
+                      key={br}
+                      onPress={() => setBranch(br)}
+                      style={[styles.busChip, active && styles.busChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.busChipText,
+                          active && styles.busChipTextActive,
+                        ]}
+                      >
+                        {br}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={styles.label}>PREFERRED BUS / ROUTE *</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.busChipsRow}
+              >
+                {busOptions.map((b) => {
                   const active = preferredBusId === b.id;
                   return (
                     <TouchableOpacity
@@ -255,7 +335,7 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
               mode === 'login'
                 ? 'SIGN IN'
                 : mode === 'register'
-                ? 'CREATE STUDENT ACCOUNT'
+                ? 'SUBMIT REGISTRATION FOR APPROVAL'
                 : 'SEND RESET LINK'
             }
             onPress={handleSubmit}

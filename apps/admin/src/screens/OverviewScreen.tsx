@@ -59,9 +59,34 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   });
 
   const todaySummary = summarizeDailyAnalytics(dailyAnalytics);
+  const pendingStudentCount = students.filter(
+    (s) => s.approvalStatus === 'pending'
+  ).length;
+  const pendingDriverCount = drivers.filter(
+    (d) => d.approvalStatus === 'pending'
+  ).length;
+  const totalPending = pendingStudentCount + pendingDriverCount;
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+      {totalPending > 0 ? (
+        <TouchableOpacity
+          onPress={() => onNavigateTab('people')}
+          style={styles.pendingBanner}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.pendingTitle}>
+              {totalPending} PENDING APPROVAL REQUEST
+              {totalPending > 1 ? 'S' : ''}
+            </Text>
+            <Text style={styles.pendingSub}>
+              {pendingStudentCount} student(s) • {pendingDriverCount} driver(s) waiting for review
+            </Text>
+          </View>
+          <Text style={styles.pendingCta}>Review →</Text>
+        </TouchableOpacity>
+      ) : null}
+
       <Text style={styles.sectionTitle}>FLEET &amp; USER OVERVIEW</Text>
       <View style={styles.grid}>
         <MetricCard
@@ -140,7 +165,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             onPress={() => onNavigateTab('system')}
             style={styles.actionPill}
           >
-            <Text style={styles.actionText}>Trips, CSV &amp; Config</Text>
+            <Text style={styles.actionText}>Analytics, Graphs &amp; System</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -272,5 +297,31 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: JCE_COLORS.textMuted,
     marginTop: 2,
+  },
+  pendingBanner: {
+    backgroundColor: JCE_COLORS.navy,
+    borderRadius: JCE_RADII.lg,
+    borderWidth: 1.5,
+    borderColor: JCE_COLORS.gold,
+    padding: JCE_SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  pendingTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.gold,
+  },
+  pendingSub: {
+    fontSize: 11,
+    color: JCE_COLORS.darkText,
+    marginTop: 2,
+  },
+  pendingCta: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
   },
 });

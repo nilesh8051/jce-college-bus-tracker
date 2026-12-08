@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Linking,
@@ -11,6 +11,7 @@ import {
 import {
   DriverRegistrationStatus,
   formatRelativeTime,
+  RouteDefinition,
 } from '@jce/common-services';
 import { DriverLookupResult, signOutUser } from '@jce/firebase';
 import {
@@ -26,6 +27,7 @@ interface DriverCockpitScreenProps {
   uid: string;
   email: string;
   lookup: DriverLookupResult;
+  routesMap: Record<string, RouteDefinition>;
   maintenanceMode?: boolean;
   announcement?: string;
 }
@@ -34,20 +36,34 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   uid,
   email,
   lookup,
+  routesMap,
   maintenanceMode = false,
   announcement = '',
 }) => {
   const isRegistered = lookup.registrationStatus === 'REGISTERED';
   const busId = lookup.profile?.busId || null;
-  const routeName = lookup.route || null;
+  const [selectedRoute, setSelectedRoute] = useState(
+    lookup.route || (busId && routesMap[busId]?.routeName) || 'Assigned Route'
+  );
 
+  useEffect(() => {
+    if (lookup.route) {
+      setSelectedRoute(lookup.route);
+    } else if (busId && routesMap[busId]?.routeName) {
+      setSelectedRoute(routesMap[busId].routeName);
+    }
+  }, [lookup.route, busId, routesMap]);
+
+  const routeOptions = Object.values(routesMap);
   const cockpit = useDriverCockpit({
     uid,
     email,
     busId,
-    route: routeName,
+    route: selectedRoute,
     isRegistered,
   });
+
+  const displayedRoute = cockpit.session?.routeName || selectedRoute;
 
   const handleStopConfirm = () => {
     Alert.alert(
@@ -146,7 +162,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
           </Text>
           <Text style={styles.routeText}>
             {isRegistered
-              ? `Route: ${routeName || 'Assigned Route'}`
+              ? `Active Route: ${displayedRoute}`
               : `UID: ${uid}`}
           </Text>
           <Text style={styles.driverEmail}>{email}</Text>
@@ -159,6 +175,47 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
       {authWarn ? <ErrorBanner message={authWarn} tone="error" /> : null}
       {cockpit.statusError ? (
         <ErrorBanner message={cockpit.statusError} tone="warning" />
+      ) : null}
+
+      {/* Route Selection Before Trip */}
+      {isRegistered && routeOptions.length > 0 ? (
+        <View style={styles.routePickerCard}>
+          <Text style={styles.routePickerLabel}>
+            {cockpit.isTracking
+              ? `LOCKED ROUTE: ${displayedRoute}`
+              : "SELECT TODAY'S ROUTE BEFORE STARTING TRIP"}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.routeChipsRow}
+          >
+            {routeOptions.map((r) => {
+              const active = displayedRoute === r.routeName;
+              return (
+                <TouchableOpacity
+                  key={r.busId}
+                  disabled={cockpit.isTracking}
+                  onPress={() => setSelectedRoute(r.routeName)}
+                  style={[
+                    styles.routeChip,
+                    active && styles.routeChipActive,
+                    cockpit.isTracking && { opacity: active ? 1 : 0.45 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.routeChipText,
+                      active && styles.routeChipTextActive,
+                    ]}
+                  >
+                    {r.routeName} ({r.busId.replace('_', ' ')})
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
       ) : null}
 
       {/* Network & Foreground GPS Status Cards */}
@@ -222,7 +279,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
         {!cockpit.isTracking ? (
           <JceButton
             title="START TRIP (BACKGROUND GPS)"
-            onPress={cockpit.startTracking}
+            onPress={() => cockpit.startTracking(selectedRoute)}
             variant="success"
             loading={cockpit.busy}
             disabled={!isRegistered}
@@ -648,5 +705,42 @@ const styles = StyleSheet.create({
   maintenanceHint: {
     fontSize: 12,
     color: JCE_COLORS.darkMuted,
+  },
+  routePickerCard: {
+    backgroundColor: JCE_COLORS.darkCard,
+    borderRadius: JCE_RADII.lg,
+    padding: JCE_SPACING.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    gap: 8,
+  },
+  routePickerLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: JCE_COLORS.goldBright,
+    letterSpacing: 0.7,
+  },
+  routeChipsRow: {
+    gap: 8,
+  },
+  routeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.full,
+    backgroundColor: JCE_COLORS.darkElevated,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+  },
+  routeChipActive: {
+    backgroundColor: JCE_COLORS.gold,
+    borderColor: JCE_COLORS.gold,
+  },
+  routeChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: JCE_COLORS.darkText,
+  },
+  routeChipTextActive: {
+    color: JCE_COLORS.navy,
   },
 });

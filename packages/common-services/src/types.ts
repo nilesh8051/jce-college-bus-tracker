@@ -47,10 +47,14 @@ export interface BusTelemetry {
   isOfflineSync?: boolean;
 }
 
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export type DriverRegistrationStatus =
   | 'NOT_AUTHENTICATED'
   | 'CHECKING'
   | 'REGISTERED'
+  | 'PENDING_APPROVAL'
+  | 'REJECTED_DRIVER'
   | 'NOT_REGISTERED'
   | 'INACTIVE_DRIVER'
   | 'INVALID_MAPPING'
@@ -63,9 +67,13 @@ export interface DriverProfile {
   busId: BusId;
   route?: string;
   phone?: string;
+  licenseId?: string;
   vehicleNumber?: string;
   role: 'driver';
   active: boolean;
+  approvalStatus?: ApprovalStatus;
+  rejectionReason?: string;
+  createdAt?: number;
   updatedAt?: number;
 }
 
@@ -75,10 +83,13 @@ export interface StudentProfile {
   email: string;
   usn?: string;
   phone?: string;
+  branch?: string;
   preferredBusId?: BusId;
   preferredStop?: string;
   role: 'student';
   active: boolean;
+  approvalStatus?: ApprovalStatus;
+  rejectionReason?: string;
   createdAt: number;
   updatedAt?: number;
 }

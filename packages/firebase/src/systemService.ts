@@ -7,7 +7,7 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
   version: '2.0.0',
   lastUpdated: Date.now(),
   maintenanceMode: false,
-  allowGuestStudentTracking: true,
+  allowGuestStudentTracking: false,
   announcement: '',
   liveThresholdMs: FRESHNESS_THRESHOLDS.STATUS_LIVE_THRESHOLD_MS,
   staleThresholdMs: FRESHNESS_THRESHOLDS.STATUS_STALE_THRESHOLD_MS,

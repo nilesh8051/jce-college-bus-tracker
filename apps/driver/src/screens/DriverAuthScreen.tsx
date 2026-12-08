@@ -10,8 +10,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { BusTelemetry, INITIAL_BUSES } from '@jce/common-services';
 import {
   formatFirebaseAuthError,
+  registerDriverRequest,
   sendPasswordReset,
   signInWithEmail,
 } from '@jce/firebase';
@@ -24,30 +26,76 @@ import {
   JceButton,
 } from '@jce/shared-ui';
 
-export const DriverAuthScreen: React.FC = () => {
+interface DriverAuthScreenProps {
+  buses?: BusTelemetry[];
+}
+
+export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({ buses }) => {
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [licenseId, setLicenseId] = useState('');
+  const [busId, setBusId] = useState('BUS_01');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [resetMode, setResetMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
+  const busOptions =
+    buses && buses.length > 0
+      ? buses.map((b) => ({
+          id: b.busId,
+          name: b.name || b.busId,
+          route: b.route || 'Assigned Route',
+        }))
+      : INITIAL_BUSES;
+
   const handleSubmit = async () => {
     setError(null);
     setInfo(null);
+
     if (!email.trim()) {
       setError('Please enter your driver email address.');
       return;
     }
 
+    if (mode !== 'reset' && password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
+    if (mode === 'register') {
+      if (!name.trim()) {
+        setError('Please enter your full name.');
+        return;
+      }
+      const digits = phone.replace(/\D/g, '');
+      if (digits.length < 10) {
+        setError('Please enter a valid 10-digit mobile number.');
+        return;
+      }
+    }
+
     setLoading(true);
     try {
-      if (resetMode) {
+      if (mode === 'login') {
+        await signInWithEmail(email, password);
+      } else if (mode === 'register') {
+        const selectedBus = busOptions.find((b) => b.id === busId);
+        await registerDriverRequest({
+          name,
+          email,
+          password,
+          phone,
+          licenseId,
+          busId,
+          route: selectedBus?.route || '',
+        });
+      } else {
         await sendPasswordReset(email);
         setInfo('Password reset instructions sent to your email.');
-      } else {
-        await signInWithEmail(email, password);
       }
     } catch (err) {
       setError(formatFirebaseAuthError(err));
@@ -77,19 +125,122 @@ export const DriverAuthScreen: React.FC = () => {
         </View>
 
         <View style={styles.card}>
+          <View style={styles.modeTabs}>
+            <TouchableOpacity
+              style={[styles.modeTab, mode === 'login' && styles.modeTabActive]}
+              onPress={() => {
+                setMode('login');
+                setError(null);
+                setInfo(null);
+              }}
+            >
+              <Text
+                style={[
+                  styles.modeTabText,
+                  mode === 'login' && styles.modeTabTextActive,
+                ]}
+              >
+                Driver Sign In
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modeTab, mode === 'register' && styles.modeTabActive]}
+              onPress={() => {
+                setMode('register');
+                setError(null);
+                setInfo(null);
+              }}
+            >
+              <Text
+                style={[
+                  styles.modeTabText,
+                  mode === 'register' && styles.modeTabTextActive,
+                ]}
+              >
+                Register Driver
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           <Text style={styles.cardTitle}>
-            {resetMode ? 'RESET DRIVER PASSWORD' : 'DRIVER SIGN IN'}
+            {mode === 'reset'
+              ? 'RESET DRIVER PASSWORD'
+              : mode === 'register'
+              ? 'NEW DRIVER REGISTRATION'
+              : 'DRIVER SIGN IN'}
           </Text>
           <Text style={styles.cardSub}>
-            {resetMode
+            {mode === 'reset'
               ? 'Enter your authorized driver email to receive a reset link.'
-              : 'Sign in securely to start live GPS broadcasting.'}
+              : mode === 'register'
+              ? 'Submit your details for Fleet Admin approval & bus assignment.'
+              : 'Sign in securely to select today’s route & broadcast live GPS.'}
           </Text>
 
           {error ? <ErrorBanner message={error} tone="error" /> : null}
           {info ? <ErrorBanner message={info} tone="warning" /> : null}
 
-          <Text style={styles.label}>DRIVER EMAIL</Text>
+          {mode === 'register' ? (
+            <>
+              <Text style={styles.label}>DRIVER FULL NAME *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter full name"
+                placeholderTextColor={JCE_COLORS.darkMuted}
+                value={name}
+                onChangeText={setName}
+              />
+
+              <Text style={styles.label}>MOBILE NUMBER *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="10-digit mobile number"
+                placeholderTextColor={JCE_COLORS.darkMuted}
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={setPhone}
+              />
+
+              <Text style={styles.label}>LICENSE / EMPLOYEE ID (OPTIONAL)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. KA22-2023-0041"
+                placeholderTextColor={JCE_COLORS.darkMuted}
+                autoCapitalize="characters"
+                value={licenseId}
+                onChangeText={setLicenseId}
+              />
+
+              <Text style={styles.label}>REQUESTED BUS *</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsRow}
+              >
+                {busOptions.map((b) => {
+                  const active = busId === b.id;
+                  return (
+                    <TouchableOpacity
+                      key={b.id}
+                      onPress={() => setBusId(b.id)}
+                      style={[styles.busChip, active && styles.busChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.busChipText,
+                          active && styles.busChipTextActive,
+                        ]}
+                      >
+                        {b.name} ({b.route})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </>
+          ) : null}
+
+          <Text style={styles.label}>DRIVER EMAIL *</Text>
           <TextInput
             style={styles.input}
             placeholder="driver01@jce.ac.in"
@@ -100,13 +251,13 @@ export const DriverAuthScreen: React.FC = () => {
             onChangeText={setEmail}
           />
 
-          {!resetMode ? (
+          {mode !== 'reset' ? (
             <>
-              <Text style={styles.label}>PASSWORD</Text>
+              <Text style={styles.label}>PASSWORD *</Text>
               <View style={styles.pwRow}>
                 <TextInput
                   style={styles.pwInput}
-                  placeholder="Enter password"
+                  placeholder="Minimum 6 characters"
                   placeholderTextColor={JCE_COLORS.darkMuted}
                   secureTextEntry={!showPassword}
                   value={password}
@@ -124,21 +275,38 @@ export const DriverAuthScreen: React.FC = () => {
             </>
           ) : null}
 
-          <TouchableOpacity
-            onPress={() => {
-              setResetMode((v) => !v);
-              setError(null);
-              setInfo(null);
-            }}
-            style={styles.forgotLink}
-          >
-            <Text style={styles.forgotText}>
-              {resetMode ? 'Back to Sign In' : 'Forgot password?'}
-            </Text>
-          </TouchableOpacity>
+          {mode === 'login' ? (
+            <TouchableOpacity
+              onPress={() => {
+                setMode('reset');
+                setError(null);
+                setInfo(null);
+              }}
+              style={styles.forgotLink}
+            >
+              <Text style={styles.forgotText}>Forgot password?</Text>
+            </TouchableOpacity>
+          ) : mode === 'reset' ? (
+            <TouchableOpacity
+              onPress={() => {
+                setMode('login');
+                setError(null);
+                setInfo(null);
+              }}
+              style={styles.forgotLink}
+            >
+              <Text style={styles.forgotText}>Back to Sign In</Text>
+            </TouchableOpacity>
+          ) : null}
 
           <JceButton
-            title={resetMode ? 'SEND RESET LINK' : 'SIGN IN TO COCKPIT'}
+            title={
+              mode === 'reset'
+                ? 'SEND RESET LINK'
+                : mode === 'register'
+                ? 'SUBMIT DRIVER REGISTRATION'
+                : 'SIGN IN TO COCKPIT'
+            }
             onPress={handleSubmit}
             loading={loading}
             variant="gold"
@@ -217,8 +385,33 @@ const styles = StyleSheet.create({
     borderColor: JCE_COLORS.darkBorder,
     gap: 10,
   },
+  modeTabs: {
+    flexDirection: 'row',
+    backgroundColor: JCE_COLORS.darkElevated,
+    borderRadius: JCE_RADII.md,
+    padding: 4,
+    gap: 4,
+    marginBottom: 4,
+  },
+  modeTab: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: JCE_RADII.sm,
+  },
+  modeTabActive: {
+    backgroundColor: JCE_COLORS.gold,
+  },
+  modeTabText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.darkMuted,
+  },
+  modeTabTextActive: {
+    color: JCE_COLORS.navy,
+  },
   cardTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: JCE_COLORS.white,
   },
@@ -243,6 +436,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 15,
     color: JCE_COLORS.white,
+  },
+  chipsRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  busChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.full,
+    backgroundColor: JCE_COLORS.darkElevated,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+  },
+  busChipActive: {
+    backgroundColor: JCE_COLORS.gold,
+    borderColor: JCE_COLORS.gold,
+  },
+  busChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: JCE_COLORS.darkText,
+  },
+  busChipTextActive: {
+    color: JCE_COLORS.navy,
   },
   pwRow: {
     flexDirection: 'row',

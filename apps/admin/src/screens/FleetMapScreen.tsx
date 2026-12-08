@@ -104,7 +104,7 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
           attributionEnabled={true}
           preferredFramesPerSecond={60}
         >
-          <MapLibreGL.Images images={{ 'jce-bus-arrow': JCE_ASSETS.busArrow }} />
+          <MapLibreGL.Images images={{ 'jce-bus-marker': JCE_ASSETS.busMarker }} />
 
           <MapLibreGL.Camera
             ref={cameraRef}
@@ -137,22 +137,21 @@ export const FleetMapScreen: React.FC<FleetMapScreenProps> = ({
             <MapLibreGL.CircleLayer
               id="admin-fleet-halo"
               style={{
-                circleRadius: ['case', ['==', ['get', 'isSelected'], 1], 24, 17],
+                circleRadius: ['case', ['==', ['get', 'isSelected'], 1], 26, 20],
                 circleColor: ['get', 'color'],
-                circleOpacity: ['case', ['==', ['get', 'status'], 'live'], 0.26, 0.12],
+                circleOpacity: ['case', ['==', ['get', 'status'], 'live'], 0.28, 0.14],
                 circleStrokeWidth: ['case', ['==', ['get', 'isSelected'], 1], 2.5, 1.5],
                 circleStrokeColor: ['get', 'color'],
-                circlePitchAlignment: 'map',
+                circlePitchAlignment: 'viewport',
               }}
             />
             <MapLibreGL.SymbolLayer
-              id="admin-fleet-arrow"
+              id="admin-fleet-bus-icon"
               style={{
-                iconImage: 'jce-bus-arrow',
-                iconSize: ['case', ['==', ['get', 'isSelected'], 1], 0.44, 0.35],
-                iconRotate: ['get', 'heading'],
-                iconRotationAlignment: 'map',
-                iconPitchAlignment: 'map',
+                iconImage: 'jce-bus-marker',
+                iconSize: ['case', ['==', ['get', 'isSelected'], 1], 0.34, 0.27],
+                iconRotationAlignment: 'viewport',
+                iconPitchAlignment: 'viewport',
                 iconAllowOverlap: true,
                 iconIgnorePlacement: true,
               }}

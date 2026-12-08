@@ -210,14 +210,17 @@ export async function processIncomingGpsFix(params: {
         next.transmitCount += flushed.flushedCount;
       }
 
-      const payload = buildBusTelemetryUpdate({
-        busId: session.busId,
-        fix: stabilized,
-        driverUid: session.driverUid,
-        driverEmail: session.driverEmail,
-        indoorTest: session.indoorTestMode,
-        isOfflineSync: false,
-      });
+      const payload = {
+        ...buildBusTelemetryUpdate({
+          busId: session.busId,
+          fix: stabilized,
+          driverUid: session.driverUid,
+          driverEmail: session.driverEmail,
+          indoorTest: session.indoorTestMode,
+          isOfflineSync: false,
+        }),
+        ...(session.routeName ? { route: session.routeName } : {}),
+      };
 
       await transport.publishLiveFix(session.busId, payload);
 

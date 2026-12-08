@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Modal,
+  PanResponder,
   ScrollView,
   StyleSheet,
   Text,
@@ -36,6 +37,25 @@ interface FleetRoutesScreenProps {
   onLogAction: (action: string, target: string, details?: string) => Promise<void>;
 }
 
+const ROW_HEIGHT_ESTIMATE = 66;
+
+function sanitizeStops(stops: RouteStop[]): RouteStop[] {
+  return stops.map((s, idx) => {
+    const hasValid =
+      typeof s.latitude === 'number' &&
+      typeof s.longitude === 'number' &&
+      !Number.isNaN(s.latitude) &&
+      !Number.isNaN(s.longitude);
+    return {
+      order: idx + 1,
+      name: String(s.name || `Stop ${idx + 1}`).trim(),
+      latitude: hasValid ? Number(s.latitude) : null,
+      longitude: hasValid ? Number(s.longitude) : null,
+      coordinatesStatus: hasValid ? 'verified' : 'unconfigured',
+    };
+  });
+}
+
 export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
   buses,
   routesMap,
@@ -60,6 +80,9 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
   const [newStopLng, setNewStopLng] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [scrollEnabled, setScrollEnabled] = useState(true);
+  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
 
   const currentRoute: RouteDefinition = routesMap[selectedRouteBusId] || {
     busId: selectedRouteBusId,
@@ -75,6 +98,95 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
       },
     ],
   };
+
+  const stopsRef = useRef<RouteStop[]>(currentRoute.stops);
+  stopsRef.current = currentRoute.stops;
+
+  const commitRouteStops = async (
+    rawStops: RouteStop[],
+    logActionName: string,
+    logDetail: string,
+    successMsg: string
+  ) => {
+    const cleanStops = sanitizeStops(rawStops);
+    const cleanRouteName =
+      currentRoute.routeName?.trim() ||
+      buses.find((b) => b.busId === selectedRouteBusId)?.route ||
+      'Route';
+
+    setSaving(true);
+    try {
+      await upsertRoute({
+        busId: selectedRouteBusId,
+        routeName: cleanRouteName,
+        stops: cleanStops,
+      });
+      await onLogAction(logActionName, selectedRouteBusId, logDetail);
+      setFeedback(successMsg);
+    } catch (err) {
+      Alert.alert('Route Update Failed', (err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reorderStops = async (fromIdx: number, toIdx: number) => {
+    const list = [...stopsRef.current];
+    if (
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= list.length ||
+      toIdx >= list.length ||
+      fromIdx === toIdx
+    ) {
+      return;
+    }
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    await commitRouteStops(
+      list,
+      'ROUTE_STOPS_REORDERED',
+      `Moved "${moved.name}" from #${fromIdx + 1} to #${toIdx + 1}`,
+      `Moved "${moved.name}" to position #${toIdx + 1}.`
+    );
+  };
+
+  const createStopDragHandlers = (index: number) =>
+    useMemo(
+      () =>
+        PanResponder.create({
+          onStartShouldSetPanResponder: () => true,
+          onMoveShouldSetPanResponder: () => true,
+          onPanResponderGrant: () => {
+            setScrollEnabled(false);
+            setDraggingIdx(index);
+            setDropTargetIdx(index);
+          },
+          onPanResponderMove: (_evt, gesture) => {
+            const total = stopsRef.current.length;
+            const deltaSlots = Math.round(gesture.dy / ROW_HEIGHT_ESTIMATE);
+            const nextIdx = Math.max(0, Math.min(total - 1, index + deltaSlots));
+            setDropTargetIdx(nextIdx);
+          },
+          onPanResponderRelease: (_evt, gesture) => {
+            const total = stopsRef.current.length;
+            const deltaSlots = Math.round(gesture.dy / ROW_HEIGHT_ESTIMATE);
+            const target = Math.max(0, Math.min(total - 1, index + deltaSlots));
+            setScrollEnabled(true);
+            setDraggingIdx(null);
+            setDropTargetIdx(null);
+            if (target !== index) {
+              reorderStops(index, target);
+            }
+          },
+          onPanResponderTerminate: () => {
+            setScrollEnabled(true);
+            setDraggingIdx(null);
+            setDropTargetIdx(null);
+          },
+        }),
+      [index, currentRoute.stops.length]
+    );
 
   const handleSaveBus = async () => {
     if (!editingBus) return;
@@ -150,7 +262,8 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
   };
 
   const handleAddStop = async () => {
-    if (!newStopName.trim()) {
+    const cleanName = newStopName.trim();
+    if (!cleanName) {
       Alert.alert('Stop Name Required', 'Enter a pickup stop name.');
       return;
     }
@@ -165,36 +278,32 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
 
     const newStop: RouteStop = {
       order: currentRoute.stops.length + 1,
-      name: newStopName.trim(),
+      name: cleanName,
       latitude: hasCoords ? latNum : null,
       longitude: hasCoords ? lngNum : null,
       coordinatesStatus: hasCoords ? 'verified' : 'unconfigured',
     };
 
-    const nextStops = [...currentRoute.stops, newStop].map((s, idx) => ({
-      ...s,
-      order: idx + 1,
-    }));
-
-    setSaving(true);
-    try {
-      await upsertRoute({ ...currentRoute, stops: nextStops });
-      await onLogAction('ROUTE_STOP_ADDED', selectedRouteBusId, newStop.name);
-      setNewStopName('');
-      setNewStopLat('');
-      setNewStopLng('');
-      setFeedback(`Added "${newStop.name}" to ${selectedRouteBusId}.`);
-    } finally {
-      setSaving(false);
-    }
+    const nextStops = [...currentRoute.stops, newStop];
+    await commitRouteStops(
+      nextStops,
+      'ROUTE_STOP_ADDED',
+      cleanName,
+      `Added "${cleanName}" to ${selectedRouteBusId}.`
+    );
+    setNewStopName('');
+    setNewStopLat('');
+    setNewStopLng('');
   };
 
   const handleDeleteStop = async (order: number) => {
-    const nextStops = currentRoute.stops
-      .filter((s) => s.order !== order)
-      .map((s, idx) => ({ ...s, order: idx + 1 }));
-    await upsertRoute({ ...currentRoute, stops: nextStops });
-    await onLogAction('ROUTE_STOP_REMOVED', selectedRouteBusId, `Stop #${order}`);
+    const nextStops = currentRoute.stops.filter((s) => s.order !== order);
+    await commitRouteStops(
+      nextStops,
+      'ROUTE_STOP_REMOVED',
+      `Stop #${order}`,
+      `Removed stop #${order} from ${selectedRouteBusId}.`
+    );
   };
 
   return (
@@ -228,7 +337,11 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        scrollEnabled={scrollEnabled}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {feedback ? <ErrorBanner message={feedback} tone="warning" /> : null}
 
         {subTab === 'buses' ? (
@@ -357,28 +470,26 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                 {selectedRouteBusId} • {currentRoute.routeName}
               </Text>
               <Text style={styles.meta}>
-                {currentRoute.stops.length} pickup stops configured
+                {currentRoute.stops.length} pickup stops • Hold ≡ handle &amp; drag or use ▲▼ to reorder
               </Text>
 
-              {currentRoute.stops.map((stop) => (
-                <View key={`${selectedRouteBusId}-${stop.order}`} style={styles.stopRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.stopName}>
-                      {stop.order}. {stop.name}
-                    </Text>
-                    <Text style={styles.stopCoords}>
-                      {stop.coordinatesStatus === 'verified'
-                        ? `Verified (${stop.latitude?.toFixed(4)}, ${stop.longitude?.toFixed(4)})`
-                        : 'Coordinates unconfigured'}
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => handleDeleteStop(stop.order)}
-                    style={styles.removeStopBtn}
-                  >
-                    <Text style={styles.removeStopText}>Remove</Text>
-                  </TouchableOpacity>
-                </View>
+              {currentRoute.stops.map((stop, idx) => (
+                <DraggableStopRow
+                  key={`${selectedRouteBusId}-${idx}-${stop.name}`}
+                  stop={stop}
+                  index={idx}
+                  total={currentRoute.stops.length}
+                  isDragging={draggingIdx === idx}
+                  isDropTarget={
+                    draggingIdx !== null &&
+                    draggingIdx !== idx &&
+                    dropTargetIdx === idx
+                  }
+                  createDragHandlers={createStopDragHandlers}
+                  onMoveUp={() => reorderStops(idx, idx - 1)}
+                  onMoveDown={() => reorderStops(idx, idx + 1)}
+                  onDelete={() => handleDeleteStop(stop.order)}
+                />
               ))}
 
               <View style={styles.addStopBox}>
@@ -420,79 +531,154 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
       {/* Bus Add/Edit Modal */}
       <Modal visible={Boolean(editingBus)} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.busTitle}>
-              {editingBus?.isNew ? 'Add New Bus' : `Edit ${editingBus?.id}`}
-            </Text>
+          <ScrollView
+            contentContainerStyle={{ justifyContent: 'center', flexGrow: 1, padding: JCE_SPACING.lg }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.modalCard}>
+              <Text style={styles.busTitle}>
+                {editingBus?.isNew ? 'Add New Bus' : `Edit ${editingBus?.id}`}
+              </Text>
 
-            {editingBus?.isNew ? (
-              <>
-                <Text style={styles.label}>BUS ID</Text>
-                <TextInput
-                  style={styles.input}
-                  value={editingBus.id}
-                  autoCapitalize="characters"
-                  onChangeText={(v) =>
-                    setEditingBus((p) => (p ? { ...p, id: v } : p))
-                  }
+              {editingBus?.isNew ? (
+                <>
+                  <Text style={styles.label}>BUS ID</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={editingBus.id}
+                    autoCapitalize="characters"
+                    onChangeText={(v) =>
+                      setEditingBus((p) => (p ? { ...p, id: v } : p))
+                    }
+                  />
+                </>
+              ) : null}
+
+              <Text style={styles.label}>BUS NAME</Text>
+              <TextInput
+                style={styles.input}
+                value={editingBus?.name || ''}
+                onChangeText={(v) =>
+                  setEditingBus((p) => (p ? { ...p, name: v } : p))
+                }
+              />
+
+              <Text style={styles.label}>ROUTE NAME</Text>
+              <TextInput
+                style={styles.input}
+                value={editingBus?.route || ''}
+                onChangeText={(v) =>
+                  setEditingBus((p) => (p ? { ...p, route: v } : p))
+                }
+              />
+
+              <Text style={styles.label}>ASSIGNED DRIVER NAME</Text>
+              <TextInput
+                style={styles.input}
+                value={editingBus?.driverName || ''}
+                onChangeText={(v) =>
+                  setEditingBus((p) => (p ? { ...p, driverName: v } : p))
+                }
+              />
+
+              <Text style={styles.label}>VEHICLE NUMBER</Text>
+              <TextInput
+                style={styles.input}
+                value={editingBus?.vehicleNumber || ''}
+                onChangeText={(v) =>
+                  setEditingBus((p) => (p ? { ...p, vehicleNumber: v } : p))
+                }
+              />
+
+              <View style={styles.btnRow}>
+                <JceButton
+                  title="Cancel"
+                  onPress={() => setEditingBus(null)}
+                  variant="outline"
+                  style={{ flex: 1 }}
                 />
-              </>
-            ) : null}
-
-            <Text style={styles.label}>BUS NAME</Text>
-            <TextInput
-              style={styles.input}
-              value={editingBus?.name || ''}
-              onChangeText={(v) =>
-                setEditingBus((p) => (p ? { ...p, name: v } : p))
-              }
-            />
-
-            <Text style={styles.label}>ROUTE NAME</Text>
-            <TextInput
-              style={styles.input}
-              value={editingBus?.route || ''}
-              onChangeText={(v) =>
-                setEditingBus((p) => (p ? { ...p, route: v } : p))
-              }
-            />
-
-            <Text style={styles.label}>ASSIGNED DRIVER NAME</Text>
-            <TextInput
-              style={styles.input}
-              value={editingBus?.driverName || ''}
-              onChangeText={(v) =>
-                setEditingBus((p) => (p ? { ...p, driverName: v } : p))
-              }
-            />
-
-            <Text style={styles.label}>VEHICLE NUMBER</Text>
-            <TextInput
-              style={styles.input}
-              value={editingBus?.vehicleNumber || ''}
-              onChangeText={(v) =>
-                setEditingBus((p) => (p ? { ...p, vehicleNumber: v } : p))
-              }
-            />
-
-            <View style={styles.btnRow}>
-              <JceButton
-                title="Cancel"
-                onPress={() => setEditingBus(null)}
-                variant="outline"
-                style={{ flex: 1 }}
-              />
-              <JceButton
-                title="Save Bus"
-                onPress={handleSaveBus}
-                loading={saving}
-                variant="primary"
-                style={{ flex: 1 }}
-              />
+                <JceButton
+                  title="Save Bus"
+                  onPress={handleSaveBus}
+                  loading={saving}
+                  variant="primary"
+                  style={{ flex: 1 }}
+                />
+              </View>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
+    </View>
+  );
+};
+
+interface DraggableStopRowProps {
+  stop: RouteStop;
+  index: number;
+  total: number;
+  isDragging: boolean;
+  isDropTarget: boolean;
+  createDragHandlers: (idx: number) => ReturnType<typeof PanResponder.create>;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onDelete: () => void;
+}
+
+const DraggableStopRow: React.FC<DraggableStopRowProps> = ({
+  stop,
+  index,
+  total,
+  isDragging,
+  isDropTarget,
+  createDragHandlers,
+  onMoveUp,
+  onMoveDown,
+  onDelete,
+}) => {
+  const pan = createDragHandlers(index);
+  return (
+    <View
+      style={[
+        styles.stopRow,
+        isDragging && styles.stopRowDragging,
+        isDropTarget && styles.stopRowDropTarget,
+      ]}
+    >
+      <View {...pan.panHandlers} style={styles.dragHandle}>
+        <Text style={styles.dragHandleText}>≡</Text>
+      </View>
+
+      <View style={{ flex: 1 }}>
+        <Text style={styles.stopName}>
+          {stop.order}. {stop.name}
+        </Text>
+        <Text style={styles.stopCoords}>
+          {stop.coordinatesStatus === 'verified'
+            ? `Verified (${stop.latitude?.toFixed(4)}, ${stop.longitude?.toFixed(4)})`
+            : 'Coordinates unconfigured'}
+        </Text>
+      </View>
+
+      <View style={styles.stopActions}>
+        <TouchableOpacity
+          disabled={index === 0}
+          onPress={onMoveUp}
+          style={[styles.orderBtn, index === 0 && { opacity: 0.35 }]}
+        >
+          <Text style={styles.orderBtnText}>▲</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          disabled={index === total - 1}
+          onPress={onMoveDown}
+          style={[styles.orderBtn, index === total - 1 && { opacity: 0.35 }]}
+        >
+          <Text style={styles.orderBtnText}>▼</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={onDelete} style={styles.removeStopBtn}>
+          <Text style={styles.removeStopText}>Remove</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
@@ -547,7 +733,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   busTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: JCE_COLORS.navy,
   },
@@ -555,12 +741,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: JCE_COLORS.blue,
-    marginTop: 2,
   },
   meta: {
     fontSize: 12,
     color: JCE_COLORS.textMuted,
-    marginTop: 2,
   },
   stateBadge: {
     alignSelf: 'flex-start',
@@ -640,8 +824,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: JCE_RADII.sm,
     borderBottomWidth: 1,
     borderBottomColor: JCE_COLORS.borderLight,
+    gap: 8,
+  },
+  stopRowDragging: {
+    backgroundColor: JCE_COLORS.goldLight,
+    borderColor: JCE_COLORS.gold,
+    borderWidth: 1,
+  },
+  stopRowDropTarget: {
+    backgroundColor: JCE_COLORS.blueSubtle,
+    borderColor: JCE_COLORS.blue,
+    borderWidth: 1.5,
+  },
+  dragHandle: {
+    width: 30,
+    height: 36,
+    borderRadius: JCE_RADII.sm,
+    backgroundColor: JCE_COLORS.bgSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dragHandleText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
   },
   stopName: {
     fontSize: 13,
@@ -652,8 +862,26 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: JCE_COLORS.textMuted,
   },
+  stopActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  orderBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: JCE_RADII.sm,
+    backgroundColor: JCE_COLORS.bgSubtle,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderStrong,
+  },
+  orderBtnText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
   removeStopBtn: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 5,
     backgroundColor: JCE_COLORS.dangerBg,
     borderRadius: JCE_RADII.sm,
@@ -693,7 +921,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(7, 14, 30, 0.6)',
     justifyContent: 'center',
-    padding: JCE_SPACING.lg,
   },
   modalCard: {
     backgroundColor: JCE_COLORS.white,

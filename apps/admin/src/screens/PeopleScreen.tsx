@@ -16,7 +16,9 @@ import {
 } from '@jce/common-services';
 import {
   setDriverActiveStatus,
+  setDriverApprovalStatus,
   setStudentActiveStatus,
+  setStudentApprovalStatus,
   upsertBusMetadata,
   upsertDriverProfile,
 } from '@jce/firebase';
@@ -42,7 +44,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
   students,
   onLogAction,
 }) => {
-  const [subTab, setSubTab] = useState<'drivers' | 'students'>('drivers');
+  const [subTab, setSubTab] = useState<'students' | 'drivers'>('students');
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -58,6 +60,9 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
     active: boolean;
   } | null>(null);
 
+  const pendingDrivers = drivers.filter((d) => d.approvalStatus === 'pending');
+  const otherDrivers = drivers.filter((d) => d.approvalStatus !== 'pending');
+
   const filteredStudents = students.filter((s) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
@@ -65,9 +70,18 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
       s.name.toLowerCase().includes(q) ||
       s.email.toLowerCase().includes(q) ||
       (s.usn || '').toLowerCase().includes(q) ||
+      (s.branch || '').toLowerCase().includes(q) ||
+      (s.phone || '').toLowerCase().includes(q) ||
       (s.preferredBusId || '').toLowerCase().includes(q)
     );
   });
+
+  const pendingStudents = filteredStudents.filter(
+    (s) => s.approvalStatus === 'pending'
+  );
+  const otherStudents = filteredStudents.filter(
+    (s) => s.approvalStatus !== 'pending'
+  );
 
   const handleSaveDriver = async () => {
     if (!editingDriver) return;
@@ -91,6 +105,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
         vehicleNumber: busObj?.vehicleNumber,
         role: 'driver',
         active: editingDriver.active,
+        approvalStatus: editingDriver.active ? 'approved' : 'pending',
       });
 
       if (busObj) {
@@ -110,7 +125,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
         `Bus: ${editingDriver.busId} (${editingDriver.email})`
       );
       setEditingDriver(null);
-      setFeedback('Driver profile & bus assignment updated.');
+      setFeedback('Driver profile, approval & bus assignment updated.');
     } catch (err) {
       Alert.alert('Error', (err as Error).message);
     } finally {
@@ -118,22 +133,313 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
     }
   };
 
+  const renderStudentCard = (s: StudentProfile) => {
+    const isBusy = togglingUid === s.uid;
+    const isPending = s.approvalStatus === 'pending';
+    const isRejected = s.approvalStatus === 'rejected';
+
+    const statusBadge = isPending
+      ? { bg: JCE_COLORS.staleBg, fg: JCE_COLORS.staleText, label: 'PENDING' }
+      : isRejected
+      ? { bg: JCE_COLORS.dangerBg, fg: JCE_COLORS.dangerText, label: 'REJECTED' }
+      : s.active
+      ? { bg: JCE_COLORS.liveBg, fg: JCE_COLORS.liveText, label: 'APPROVED • ACTIVE' }
+      : { bg: JCE_COLORS.dangerBg, fg: JCE_COLORS.dangerText, label: 'SUSPENDED' };
+
+    const runStudentAction = async (
+      mode: 'approve' | 'reject' | 'toggle_active'
+    ) => {
+      setTogglingUid(s.uid);
+      try {
+        if (mode === 'approve') {
+          await setStudentApprovalStatus(s.uid, 'approved', true, {
+            name: s.name,
+            email: s.email,
+          });
+          await onLogAction('STUDENT_APPROVED', s.uid, `${s.name} (${s.usn || s.email})`);
+          setFeedback(`Approved ${s.name} — student login & tracking enabled.`);
+        } else if (mode === 'reject') {
+          await setStudentApprovalStatus(s.uid, 'rejected', false, {
+            name: s.name,
+            email: s.email,
+            rejectionReason: 'Not verified as an authorized JCE student.',
+          });
+          await onLogAction('STUDENT_REJECTED', s.uid, s.email);
+          setFeedback(`Rejected ${s.name}'s registration request.`);
+        } else {
+          const nextActive = !s.active;
+          await setStudentActiveStatus(s.uid, nextActive, {
+            name: s.name,
+            email: s.email,
+          });
+          await onLogAction(
+            nextActive ? 'STUDENT_ACTIVATED' : 'STUDENT_DEACTIVATED',
+            s.uid,
+            s.email
+          );
+          setFeedback(
+            `Student ${s.name || s.email} is now ${nextActive ? 'ACTIVE' : 'SUSPENDED'}.`
+          );
+        }
+      } catch (err) {
+        Alert.alert('Student Action Failed', (err as Error).message);
+      } finally {
+        setTogglingUid(null);
+      }
+    };
+
+    return (
+      <View
+        key={s.uid}
+        style={[styles.card, isPending && styles.pendingCard]}
+      >
+        <View style={styles.rowTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name}>{s.name}</Text>
+            <Text style={styles.email}>{s.email}</Text>
+            <Text style={styles.meta}>
+              USN: {s.usn || '--'} • Branch: {s.branch || '--'}
+            </Text>
+            <Text style={styles.meta}>
+              Mobile: {s.phone || '--'} • Bus: {s.preferredBusId || 'BUS_01'}
+            </Text>
+          </View>
+          <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
+            <Text style={[styles.badgeText, { color: statusBadge.fg }]}>
+              {statusBadge.label}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.btnRow}>
+          {isPending || isRejected ? (
+            <>
+              <TouchableOpacity
+                disabled={isBusy}
+                onPress={() => runStudentAction('approve')}
+                style={styles.smallBtnApprove}
+              >
+                <Text style={styles.smallBtnApproveText}>
+                  {isBusy ? 'Saving...' : 'Approve Student'}
+                </Text>
+              </TouchableOpacity>
+              {!isRejected ? (
+                <TouchableOpacity
+                  disabled={isBusy}
+                  onPress={() => runStudentAction('reject')}
+                  style={styles.smallBtnDanger}
+                >
+                  <Text style={styles.smallBtnDangerText}>Reject</Text>
+                </TouchableOpacity>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <TouchableOpacity
+                disabled={isBusy}
+                onPress={() => runStudentAction('toggle_active')}
+                style={s.active ? styles.smallBtnDanger : styles.smallBtnApprove}
+              >
+                <Text
+                  style={
+                    s.active
+                      ? styles.smallBtnDangerText
+                      : styles.smallBtnApproveText
+                  }
+                >
+                  {isBusy
+                    ? 'Updating...'
+                    : s.active
+                    ? 'Suspend Student'
+                    : 'Activate Student'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={isBusy}
+                onPress={() => runStudentAction('reject')}
+                style={styles.smallBtnNeutral}
+              >
+                <Text style={styles.smallBtnNeutralText}>Reject</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+      </View>
+    );
+  };
+
+  const renderDriverCard = (d: DriverProfile) => {
+    const isBusy = togglingUid === d.uid;
+    const isPending = d.approvalStatus === 'pending';
+    const isRejected = d.approvalStatus === 'rejected';
+
+    const statusBadge = isPending
+      ? { bg: JCE_COLORS.staleBg, fg: JCE_COLORS.staleText, label: 'PENDING' }
+      : isRejected
+      ? { bg: JCE_COLORS.dangerBg, fg: JCE_COLORS.dangerText, label: 'REJECTED' }
+      : d.active
+      ? { bg: JCE_COLORS.liveBg, fg: JCE_COLORS.liveText, label: 'ACTIVE' }
+      : { bg: JCE_COLORS.dangerBg, fg: JCE_COLORS.dangerText, label: 'INACTIVE' };
+
+    return (
+      <View
+        key={d.uid}
+        style={[styles.card, isPending && styles.pendingCard]}
+      >
+        <View style={styles.rowTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name}>{d.name}</Text>
+            <Text style={styles.email}>{d.email}</Text>
+            <Text style={styles.meta}>
+              Bus: {d.busId || 'Unassigned'} ({d.route || 'Default Route'})
+            </Text>
+            <Text style={styles.meta}>
+              Mobile: {d.phone || '--'}
+              {d.licenseId ? ` • ID: ${d.licenseId}` : ''}
+            </Text>
+            <Text style={styles.uid}>UID: {d.uid}</Text>
+          </View>
+          <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
+            <Text style={[styles.badgeText, { color: statusBadge.fg }]}>
+              {statusBadge.label}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.btnRow}>
+          {isPending || isRejected ? (
+            <>
+              <TouchableOpacity
+                disabled={isBusy}
+                style={styles.smallBtnApprove}
+                onPress={async () => {
+                  setTogglingUid(d.uid);
+                  try {
+                    const targetBus = d.busId || buses[0]?.busId || 'BUS_01';
+                    const busObj = buses.find((b) => b.busId === targetBus);
+                    await setDriverApprovalStatus(d.uid, 'approved', true, {
+                      busId: targetBus,
+                      route: d.route || busObj?.route || '',
+                    });
+                    await onLogAction(
+                      'DRIVER_APPROVED',
+                      d.uid,
+                      `${d.name} -> ${targetBus}`
+                    );
+                    setFeedback(`Approved driver ${d.name} (${targetBus}).`);
+                  } catch (err) {
+                    Alert.alert('Approve Failed', (err as Error).message);
+                  } finally {
+                    setTogglingUid(null);
+                  }
+                }}
+              >
+                <Text style={styles.smallBtnApproveText}>
+                  {isBusy ? 'Approving...' : 'Approve & Activate'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.smallBtn}
+                onPress={() =>
+                  setEditingDriver({
+                    uid: d.uid,
+                    name: d.name,
+                    email: d.email,
+                    phone: d.phone || '',
+                    busId: d.busId || 'BUS_01',
+                    route: d.route || '',
+                    active: true,
+                  })
+                }
+              >
+                <Text style={styles.smallBtnText}>Assign Bus</Text>
+              </TouchableOpacity>
+              {!isRejected ? (
+                <TouchableOpacity
+                  disabled={isBusy}
+                  style={styles.smallBtnDanger}
+                  onPress={async () => {
+                    setTogglingUid(d.uid);
+                    try {
+                      await setDriverApprovalStatus(d.uid, 'rejected', false, {
+                        rejectionReason: 'Declined by Fleet Administrator.',
+                      });
+                      await onLogAction('DRIVER_REJECTED', d.uid, d.email);
+                      setFeedback(`Rejected driver request for ${d.name}.`);
+                    } catch (err) {
+                      Alert.alert('Reject Failed', (err as Error).message);
+                    } finally {
+                      setTogglingUid(null);
+                    }
+                  }}
+                >
+                  <Text style={styles.smallBtnDangerText}>Reject</Text>
+                </TouchableOpacity>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <TouchableOpacity
+                style={styles.smallBtn}
+                onPress={() =>
+                  setEditingDriver({
+                    uid: d.uid,
+                    name: d.name,
+                    email: d.email,
+                    phone: d.phone || '',
+                    busId: d.busId || 'BUS_01',
+                    route: d.route || '',
+                    active: d.active,
+                  })
+                }
+              >
+                <Text style={styles.smallBtnText}>Reassign / Edit</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={d.active ? styles.smallBtnDanger : styles.smallBtnApprove}
+                disabled={isBusy}
+                onPress={async () => {
+                  setTogglingUid(d.uid);
+                  try {
+                    const nextActive = !d.active;
+                    await setDriverActiveStatus(d.uid, nextActive);
+                    await onLogAction(
+                      nextActive ? 'DRIVER_ACTIVATED' : 'DRIVER_DEACTIVATED',
+                      d.uid,
+                      d.email
+                    );
+                    setFeedback(
+                      `${d.name || d.email} ${nextActive ? 'activated' : 'deactivated'}.`
+                    );
+                  } catch (err) {
+                    Alert.alert('Update Failed', (err as Error).message);
+                  } finally {
+                    setTogglingUid(null);
+                  }
+                }}
+              >
+                <Text
+                  style={
+                    d.active ? styles.smallBtnDangerText : styles.smallBtnApproveText
+                  }
+                >
+                  {isBusy
+                    ? 'Updating...'
+                    : d.active
+                    ? 'Deactivate'
+                    : 'Activate'}
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+      </View>
+    );
+  };
+
   return (
     <View style={styles.root}>
       <View style={styles.subTabs}>
-        <TouchableOpacity
-          style={[styles.subTab, subTab === 'drivers' && styles.subTabActive]}
-          onPress={() => setSubTab('drivers')}
-        >
-          <Text
-            style={[
-              styles.subTabText,
-              subTab === 'drivers' && styles.subTabTextActive,
-            ]}
-          >
-            Drivers ({drivers.length})
-          </Text>
-        </TouchableOpacity>
         <TouchableOpacity
           style={[styles.subTab, subTab === 'students' && styles.subTabActive]}
           onPress={() => setSubTab('students')}
@@ -145,14 +451,63 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
             ]}
           >
             Students ({students.length})
+            {pendingStudents.length > 0 ? ` • ${pendingStudents.length} Pending` : ''}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.subTab, subTab === 'drivers' && styles.subTabActive]}
+          onPress={() => setSubTab('drivers')}
+        >
+          <Text
+            style={[
+              styles.subTabText,
+              subTab === 'drivers' && styles.subTabTextActive,
+            ]}
+          >
+            Drivers ({drivers.length})
+            {pendingDrivers.length > 0 ? ` • ${pendingDrivers.length} Pending` : ''}
           </Text>
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {feedback ? <ErrorBanner message={feedback} tone="warning" /> : null}
 
-        {subTab === 'drivers' ? (
+        {subTab === 'students' ? (
+          <>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search student by name, USN, branch, phone, email, bus..."
+              placeholderTextColor={JCE_COLORS.textMuted}
+              value={search}
+              onChangeText={setSearch}
+            />
+
+            {pendingStudents.length > 0 ? (
+              <>
+                <Text style={styles.groupHeader}>
+                  PENDING STUDENT APPROVAL REQUESTS ({pendingStudents.length})
+                </Text>
+                {pendingStudents.map(renderStudentCard)}
+              </>
+            ) : null}
+
+            <Text style={styles.groupHeader}>
+              ALL REGISTERED STUDENTS ({otherStudents.length})
+            </Text>
+            {otherStudents.length === 0 && pendingStudents.length === 0 ? (
+              <EmptyState
+                title="No Students Found"
+                subtitle="New student registration requests appear here automatically for approval."
+              />
+            ) : (
+              otherStudents.map(renderStudentCard)
+            )}
+          </>
+        ) : (
           <>
             <JceButton
               title="+ Bind / Add Driver UID to Bus"
@@ -170,200 +525,25 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
               variant="primary"
             />
 
+            {pendingDrivers.length > 0 ? (
+              <>
+                <Text style={styles.groupHeader}>
+                  PENDING DRIVER REQUESTS ({pendingDrivers.length})
+                </Text>
+                {pendingDrivers.map(renderDriverCard)}
+              </>
+            ) : null}
+
+            <Text style={styles.groupHeader}>
+              REGISTERED DRIVERS ({otherDrivers.length})
+            </Text>
             {drivers.length === 0 ? (
               <EmptyState
                 title="No Driver Records Found"
-                subtitle="Bind a Firebase Auth Driver UID to a bus above."
+                subtitle="Drivers can register in the Driver app or be bound by UID above."
               />
             ) : (
-              drivers.map((d) => (
-                <View key={d.uid} style={styles.card}>
-                  <View style={styles.rowTop}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.name}>{d.name}</Text>
-                      <Text style={styles.email}>{d.email}</Text>
-                      <Text style={styles.meta}>
-                        Assigned: {d.busId} ({d.route || 'Default Route'})
-                      </Text>
-                      <Text style={styles.uid}>UID: {d.uid}</Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.badge,
-                        {
-                          backgroundColor: d.active
-                            ? JCE_COLORS.liveBg
-                            : JCE_COLORS.dangerBg,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          {
-                            color: d.active
-                              ? JCE_COLORS.liveText
-                              : JCE_COLORS.dangerText,
-                          },
-                        ]}
-                      >
-                        {d.active ? 'ACTIVE' : 'INACTIVE'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.btnRow}>
-                    <TouchableOpacity
-                      style={styles.smallBtn}
-                      onPress={() =>
-                        setEditingDriver({
-                          uid: d.uid,
-                          name: d.name,
-                          email: d.email,
-                          phone: d.phone || '',
-                          busId: d.busId || 'BUS_01',
-                          route: d.route || '',
-                          active: d.active,
-                        })
-                      }
-                    >
-                      <Text style={styles.smallBtnText}>Reassign / Edit</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.smallBtnDanger}
-                      disabled={togglingUid === d.uid}
-                      onPress={async () => {
-                        setTogglingUid(d.uid);
-                        try {
-                          const nextActive = !d.active;
-                          await setDriverActiveStatus(d.uid, nextActive);
-                          await onLogAction(
-                            nextActive ? 'DRIVER_ACTIVATED' : 'DRIVER_DEACTIVATED',
-                            d.uid,
-                            d.email
-                          );
-                          setFeedback(
-                            `${d.name || d.email} ${nextActive ? 'activated' : 'deactivated'}.`
-                          );
-                        } catch (err) {
-                          Alert.alert('Update Failed', (err as Error).message);
-                        } finally {
-                          setTogglingUid(null);
-                        }
-                      }}
-                    >
-                      <Text style={styles.smallBtnDangerText}>
-                        {togglingUid === d.uid
-                          ? 'Updating...'
-                          : d.active
-                          ? 'Deactivate'
-                          : 'Activate'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ))
-            )}
-          </>
-        ) : (
-          <>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search student by name, email, USN, or bus..."
-              placeholderTextColor={JCE_COLORS.textMuted}
-              value={search}
-              onChangeText={setSearch}
-            />
-
-            {filteredStudents.length === 0 ? (
-              <EmptyState
-                title="No Students Found"
-                subtitle="Students appear here when they register via the Student app."
-              />
-            ) : (
-              filteredStudents.map((s) => {
-                const isBusy = togglingUid === s.uid;
-                const handleToggleStudent = async () => {
-                  setTogglingUid(s.uid);
-                  try {
-                    const nextActive = !s.active;
-                    await setStudentActiveStatus(s.uid, nextActive, {
-                      name: s.name,
-                      email: s.email,
-                    });
-                    await onLogAction(
-                      nextActive ? 'STUDENT_ACTIVATED' : 'STUDENT_DEACTIVATED',
-                      s.uid,
-                      s.email
-                    );
-                    setFeedback(
-                      `Student ${s.name || s.email} is now ${nextActive ? 'ACTIVE' : 'SUSPENDED'}.`
-                    );
-                  } catch (err) {
-                    Alert.alert('Student Status Update Failed', (err as Error).message);
-                  } finally {
-                    setTogglingUid(null);
-                  }
-                };
-
-                return (
-                  <View key={s.uid} style={styles.card}>
-                    <View style={styles.rowTop}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.name}>{s.name}</Text>
-                        <Text style={styles.email}>{s.email}</Text>
-                        <Text style={styles.meta}>
-                          USN: {s.usn || '--'} • Preferred Bus: {s.preferredBusId || 'BUS_01'}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.badge,
-                          {
-                            backgroundColor: s.active
-                              ? JCE_COLORS.liveBg
-                              : JCE_COLORS.dangerBg,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.badgeText,
-                            {
-                              color: s.active
-                                ? JCE_COLORS.liveText
-                                : JCE_COLORS.dangerText,
-                            },
-                          ]}
-                        >
-                          {s.active ? 'ACTIVE' : 'SUSPENDED'}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.btnRow}>
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        onPress={handleToggleStudent}
-                        style={s.active ? styles.smallBtnDanger : styles.smallBtn}
-                      >
-                        <Text
-                          style={
-                            s.active ? styles.smallBtnDangerText : styles.smallBtnText
-                          }
-                        >
-                          {isBusy
-                            ? 'Updating...'
-                            : s.active
-                            ? 'Suspend Student'
-                            : 'Activate Student'}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                );
-              })
+              otherDrivers.map(renderDriverCard)
             )}
           </>
         )}
@@ -371,12 +551,15 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
 
       <Modal visible={Boolean(editingDriver)} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <ScrollView contentContainerStyle={styles.modalScroll}>
+          <ScrollView
+            contentContainerStyle={styles.modalScroll}
+            keyboardShouldPersistTaps="handled"
+          >
             <View style={styles.modalCard}>
               <Text style={styles.name}>Driver Assignment</Text>
               <Text style={styles.hint}>
-                Create the driver's Email/Password in Firebase Console Auth first,
-                then paste their User UID below to bind them to a bus.
+                Assign or update a Driver Firebase UID and bind them to a fleet
+                bus.
               </Text>
 
               <Text style={styles.label}>FIREBASE AUTH UID</Text>
@@ -408,6 +591,17 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                 value={editingDriver?.email || ''}
                 onChangeText={(v) =>
                   setEditingDriver((p) => (p ? { ...p, email: v } : p))
+                }
+              />
+
+              <Text style={styles.label}>MOBILE NUMBER</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="10-digit phone"
+                keyboardType="phone-pad"
+                value={editingDriver?.phone || ''}
+                onChangeText={(v) =>
+                  setEditingDriver((p) => (p ? { ...p, phone: v } : p))
                 }
               />
 
@@ -456,7 +650,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                   style={{ flex: 1 }}
                 />
                 <JceButton
-                  title="Save Driver"
+                  title="Save & Approve Driver"
                   onPress={handleSaveDriver}
                   loading={saving}
                   variant="primary"
@@ -495,7 +689,7 @@ const styles = StyleSheet.create({
     backgroundColor: JCE_COLORS.navy,
   },
   subTabText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
     color: JCE_COLORS.textSecondary,
   },
@@ -506,6 +700,13 @@ const styles = StyleSheet.create({
     padding: JCE_SPACING.lg,
     gap: 12,
     paddingBottom: 28,
+  },
+  groupHeader: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+    letterSpacing: 0.7,
+    marginTop: 4,
   },
   searchInput: {
     minHeight: 44,
@@ -523,6 +724,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: JCE_COLORS.borderLight,
     gap: 10,
+  },
+  pendingCard: {
+    borderColor: JCE_COLORS.gold,
+    borderWidth: 1.5,
   },
   rowTop: {
     flexDirection: 'row',
@@ -575,6 +780,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: JCE_COLORS.blue,
   },
+  smallBtnApprove: {
+    flex: 1,
+    backgroundColor: JCE_COLORS.liveBg,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.sm,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: JCE_COLORS.live,
+  },
+  smallBtnApproveText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.liveText,
+  },
   smallBtnDanger: {
     flex: 1,
     backgroundColor: JCE_COLORS.dangerBg,
@@ -586,6 +805,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: JCE_COLORS.dangerText,
+  },
+  smallBtnNeutral: {
+    paddingHorizontal: 14,
+    backgroundColor: JCE_COLORS.bgSubtle,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.sm,
+    alignItems: 'center',
+  },
+  smallBtnNeutralText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.textSecondary,
   },
   modalBackdrop: {
     flex: 1,
@@ -615,13 +846,14 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   input: {
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: JCE_RADII.md,
     borderWidth: 1,
     borderColor: JCE_COLORS.borderStrong,
     backgroundColor: JCE_COLORS.bgPage,
     paddingHorizontal: 10,
     fontSize: 14,
+    color: JCE_COLORS.textPrimary,
   },
   chipsRow: {
     gap: 8,

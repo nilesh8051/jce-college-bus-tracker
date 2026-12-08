@@ -194,7 +194,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
           }
         }}
       >
-        <MapLibreGL.Images images={{ 'jce-bus-arrow': JCE_ASSETS.busArrow }} />
+        <MapLibreGL.Images images={{ 'jce-bus-marker': JCE_ASSETS.busMarker }} />
 
         <MapLibreGL.Camera
           ref={cameraRef}
@@ -256,15 +256,15 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
               circleRadius: [
                 'case',
                 ['==', ['get', 'isSelected'], 1],
-                24,
-                17,
+                26,
+                20,
               ],
               circleColor: ['get', 'color'],
               circleOpacity: [
                 'case',
                 ['==', ['get', 'status'], 'live'],
-                0.26,
-                0.12,
+                0.28,
+                0.14,
               ],
               circleStrokeWidth: [
                 'case',
@@ -273,22 +273,21 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
                 1.5,
               ],
               circleStrokeColor: ['get', 'color'],
-              circlePitchAlignment: 'map',
+              circlePitchAlignment: 'viewport',
             }}
           />
           <MapLibreGL.SymbolLayer
-            id="student-buses-arrow"
+            id="student-buses-icon"
             style={{
-              iconImage: 'jce-bus-arrow',
+              iconImage: 'jce-bus-marker',
               iconSize: [
                 'case',
                 ['==', ['get', 'isSelected'], 1],
-                0.44,
-                0.35,
+                0.34,
+                0.27,
               ],
-              iconRotate: ['get', 'heading'],
-              iconRotationAlignment: 'map',
-              iconPitchAlignment: 'map',
+              iconRotationAlignment: 'viewport',
+              iconPitchAlignment: 'viewport',
               iconAllowOverlap: true,
               iconIgnorePlacement: true,
             }}

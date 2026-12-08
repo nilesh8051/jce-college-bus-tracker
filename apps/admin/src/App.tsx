@@ -33,6 +33,9 @@ type AdminTab = 'overview' | 'map' | 'fleet' | 'people' | 'system';
 const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const data = useAdminDashboardData(admin);
+  const pendingApprovals =
+    data.students.filter((s) => s.approvalStatus === 'pending').length +
+    data.drivers.filter((d) => d.approvalStatus === 'pending').length;
 
   return (
     <View style={styles.appContainer}>
@@ -109,8 +112,11 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
             { id: 'overview', label: 'HOME' },
             { id: 'map', label: 'MAP' },
             { id: 'fleet', label: 'FLEET' },
-            { id: 'people', label: 'USERS' },
-            { id: 'system', label: 'SYSTEM' },
+            {
+              id: 'people',
+              label: pendingApprovals > 0 ? `USERS (${pendingApprovals})` : 'USERS',
+            },
+            { id: 'system', label: 'ANALYTICS' },
           ] as const
         ).map((tab) => {
           const active = activeTab === tab.id;

@@ -503,9 +503,11 @@ class JceDriverGpsService : Service() {
     val stepKm = if (distDelta > 0.0 && distDelta < 2000.0) distDelta / 1000.0 else 0.0
     val driverUid = prefs.getString("driverUid", "") ?: ""
     val driverEmail = prefs.getString("driverEmail", "") ?: ""
+    val routeName = prefs.getString("routeName", "") ?: ""
 
     val payload = JSONObject().apply {
       put("busId", busId)
+      if (routeName.isNotEmpty()) put("route", routeName)
       put("latitude", Math.round(lat * 1_000_000.0) / 1_000_000.0)
       put("longitude", Math.round(lng * 1_000_000.0) / 1_000_000.0)
       put("accuracy", accRounded)

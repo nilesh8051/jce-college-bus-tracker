@@ -381,12 +381,13 @@ export function useDriverCockpit(driver: {
     return true;
   }, [refreshPermissions]);
 
-  const startTracking = useCallback(async () => {
+  const startTracking = useCallback(async (overrideRouteName?: string) => {
     if (!driver.isRegistered || !driver.busId || !driver.uid) {
       setStatusError('Driver is not registered to a bus in Firebase /drivers.');
       return;
     }
 
+    const activeRoute = overrideRouteName?.trim() || driver.route || 'Assigned Route';
     setBusy(true);
     setStatusError(null);
 
@@ -401,7 +402,7 @@ export function useDriverCockpit(driver: {
         busId: driver.busId,
         driverUid: driver.uid,
         driverEmail: driver.email || '',
-        routeName: driver.route || '',
+        routeName: activeRoute,
       }).catch(() => null);
 
       const newSession: DriverSessionState = {
@@ -409,7 +410,7 @@ export function useDriverCockpit(driver: {
         tripId: trip?.tripId || `offline_trip_${Date.now()}`,
         tripStartTime: trip?.startTime || Date.now(),
         busId: driver.busId,
-        routeName: driver.route || 'Assigned Route',
+        routeName: activeRoute,
         driverUid: driver.uid,
         driverEmail: driver.email || '',
         indoorTestMode,

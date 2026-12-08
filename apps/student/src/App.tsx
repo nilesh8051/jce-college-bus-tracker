@@ -105,11 +105,27 @@ export default function App() {
     };
   }, []);
 
-  const canAccessTracker = Boolean(authUser || isGuest);
-  const studentLoc = useStudentLocation(canAccessTracker);
+  const studentLoc = useStudentLocation(
+    Boolean(authUser && studentProfile?.approvalStatus !== 'pending' && studentProfile?.approvalStatus !== 'rejected' && studentProfile?.active !== false) || isGuest
+  );
   const transit = useStudentTransitData(studentLoc.coords, alertPrefs);
+  const canAccessTracker = Boolean(
+    authUser || (isGuest && transit.systemConfig.allowGuestStudentTracking === true)
+  );
   const isMaintenance = Boolean(transit.systemConfig.maintenanceMode);
-  const isSuspended = Boolean(authUser && studentProfile && studentProfile.active === false);
+  const isPendingApproval = Boolean(
+    authUser && studentProfile && studentProfile.approvalStatus === 'pending'
+  );
+  const isRejected = Boolean(
+    authUser && studentProfile && studentProfile.approvalStatus === 'rejected'
+  );
+  const isSuspended = Boolean(
+    authUser &&
+      studentProfile &&
+      studentProfile.approvalStatus !== 'pending' &&
+      studentProfile.approvalStatus !== 'rejected' &&
+      studentProfile.active === false
+  );
 
   const handleSelectBusAndOpenMap = (busId: string) => {
     setSelectedBusId(busId);
@@ -144,6 +160,60 @@ export default function App() {
               ) : null}
             </View>
           </View>
+        ) : isPendingApproval ? (
+          <View style={styles.lockScreen}>
+            <View style={styles.lockCard}>
+              <Text style={styles.lockBadge}>PENDING ADMIN APPROVAL</Text>
+              <Text style={styles.lockTitle}>
+                Registration Request Submitted
+              </Text>
+              <Text style={styles.lockBody}>
+                Your JCE Student account is waiting for verification by the
+                Fleet Administrator. Access unlocks automatically once approved.
+              </Text>
+              <View style={styles.detailSummaryBox}>
+                <Text style={styles.detailLine}>
+                  Name: {studentProfile?.name}
+                </Text>
+                <Text style={styles.detailLine}>
+                  USN: {studentProfile?.usn || '--'} • Branch:{' '}
+                  {studentProfile?.branch || '--'}
+                </Text>
+                <Text style={styles.detailLine}>
+                  Mobile: {studentProfile?.phone || '--'}
+                </Text>
+                <Text style={styles.detailLine}>
+                  Preferred Bus: {studentProfile?.preferredBusId || 'BUS_01'}
+                </Text>
+                <Text style={styles.detailLine}>
+                  Email: {studentProfile?.email || authUser?.email}
+                </Text>
+              </View>
+              <JceButton
+                title="Sign Out"
+                onPress={() => signOutUser()}
+                variant="outline"
+              />
+            </View>
+          </View>
+        ) : isRejected ? (
+          <View style={styles.lockScreen}>
+            <View style={styles.lockCard}>
+              <Text style={[styles.lockBadge, styles.lockBadgeDanger]}>
+                REGISTRATION DECLINED
+              </Text>
+              <Text style={styles.lockTitle}>Account Not Authorized</Text>
+              <Text style={styles.lockBody}>
+                {studentProfile?.rejectionReason ||
+                  'Your student registration could not be verified as an authorized JCE student. Please contact JCE Transport Office.'}
+              </Text>
+              <JceButton
+                title="Sign Out"
+                onPress={() => signOutUser()}
+                variant="danger"
+              />
+            </View>
+          </View>
         ) : isSuspended ? (
           <View style={styles.lockScreen}>
             <View style={styles.lockCard}>
@@ -165,7 +235,8 @@ export default function App() {
           </View>
         ) : !canAccessTracker ? (
           <StudentAuthScreen
-            allowGuest={transit.systemConfig.allowGuestStudentTracking !== false}
+            buses={transit.buses}
+            allowGuest={transit.systemConfig.allowGuestStudentTracking === true}
             onContinueAsGuest={() => setIsGuest(true)}
           />
         ) : (
@@ -215,6 +286,8 @@ export default function App() {
                 <ProfileAlertsScreen
                   isGuest={isGuest}
                   studentProfile={studentProfile}
+                  buses={transit.buses}
+                  routesMap={transit.routesMap}
                   userEmail={authUser?.email || null}
                   alertPrefs={alertPrefs}
                   onUpdateAlertPrefs={setAlertPrefs}
@@ -234,7 +307,7 @@ export default function App() {
                   { id: 'map', label: 'MAP' },
                   { id: 'buses', label: 'BUSES' },
                   { id: 'routes', label: 'ROUTES' },
-                  { id: 'profile', label: 'ALERTS' },
+                  { id: 'profile', label: 'PROFILE' },
                 ] as const
               ).map((tab) => {
                 const active = activeTab === tab.id;
@@ -344,5 +417,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: JCE_COLORS.textSecondary,
+  },
+  detailSummaryBox: {
+    backgroundColor: JCE_COLORS.bgSubtle,
+    borderRadius: JCE_RADII.md,
+    padding: JCE_SPACING.md,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+  },
+  detailLine: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: JCE_COLORS.navy,
   },
 });
