@@ -55,6 +55,12 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
         </View>
       ) : null}
 
+      {data.error ? (
+        <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
+          <ErrorBanner message={data.error} tone="error" />
+        </View>
+      ) : null}
+
       <View style={styles.body}>
         {data.loading ? (
           <LoadingState message="Loading live fleet & records..." />

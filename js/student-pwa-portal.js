@@ -11,6 +11,7 @@
   let authMode = 'login';
   let activeTab = 'map';
   let deferredInstallPrompt = null;
+  let registrationInProgress = false;
 
   function el(id) {
     return document.getElementById(id);
@@ -128,6 +129,9 @@
     syncChipGroup('reg-branch-chips', 'reg-branch');
     syncChipGroup('reg-sem-chips', 'reg-sem');
     syncChipGroup('reg-bus-chips', 'reg-bus');
+    syncChipGroup('comp-branch-chips', 'comp-branch');
+    syncChipGroup('comp-sem-chips', 'comp-sem');
+    syncChipGroup('comp-bus-chips', 'comp-bus');
     syncChipGroup('prof-branch-chips', 'prof-branch');
     syncChipGroup('prof-sem-chips', 'prof-sem');
     syncChipGroup('prof-bus-chips', 'prof-bus');
@@ -401,6 +405,7 @@
 
     initServiceWorkerAndInstall();
     populateBusDropdown('reg-bus', 'BUS_01');
+    populateBusDropdown('comp-bus', 'BUS_01');
     populateBusDropdown('prof-bus', 'BUS_01');
     syncAllChipGroups();
     renderFavouriteStopsProfile();
@@ -498,12 +503,13 @@
         return;
       }
 
+      registrationInProgress = true;
       try {
         const cred = await auth.createUserWithEmailAndPassword(email, password);
         const now = Date.now();
         await db.ref(`students/${cred.user.uid}`).set({
           name,
-          email: email.toLowerCase(),
+          email: cred.user.email || email.toLowerCase(),
           usn,
           phone,
           branch,
@@ -520,6 +526,10 @@
           updatedAt: now,
         });
         await auth.signOut();
+        registrationInProgress = false;
+        currentUser = null;
+        currentProfile = null;
+        evaluateGateVisibility();
         el('stu-pending-box').classList.remove('hidden');
         el('stu-auth-form-card').classList.add('hidden');
         const summaryEl = el('stu-pending-summary');
@@ -534,9 +544,61 @@
           `;
         }
       } catch (err) {
-        showNotice('stu-auth-error', err.message);
+        registrationInProgress = false;
+        try { await auth.signOut(); } catch {}
+        showNotice('stu-auth-error', err.message || 'Registration failed while saving to Firebase.');
       }
     });
+
+    const completeBtn = el('btn-complete-student-reg');
+    if (completeBtn) {
+      completeBtn.addEventListener('click', async () => {
+        if (!currentUser) return;
+        showNotice('stu-lock-error', '');
+        const name = el('comp-name').value.trim();
+        const usn = el('comp-usn').value.trim().toUpperCase();
+        const phone = el('comp-phone').value.trim();
+        const branch = el('comp-branch').value;
+        const sem = el('comp-sem').value;
+        const preferredBusId = el('comp-bus').value || 'BUS_01';
+
+        if (!name || !usn || phone.replace(/\D/g, '').length < 10) {
+          showNotice('stu-lock-error', 'Full name, USN, and a 10-digit mobile number are required.');
+          return;
+        }
+        completeBtn.disabled = true;
+        completeBtn.textContent = 'Submitting Request...';
+        try {
+          const now = Date.now();
+          await db.ref(`students/${currentUser.uid}`).set({
+            name,
+            email: currentUser.email || '',
+            usn,
+            phone,
+            branch,
+            department: branch,
+            semester: sem,
+            preferredBusId,
+            preferredStop: '',
+            alertEnabled: false,
+            alertRadiusMeters: 1000,
+            role: 'student',
+            active: false,
+            approvalStatus: 'pending',
+            createdAt: now,
+            updatedAt: now,
+          });
+          showNotice('stu-lock-error', '');
+        } catch (err) {
+          showNotice(
+            'stu-lock-error',
+            `Could not send approval request to Firebase (${err.message}). If this says PERMISSION_DENIED, publish the latest database.rules.json to Firebase Realtime Database.`
+          );
+        }
+        completeBtn.disabled = false;
+        completeBtn.textContent = 'Submit Request to Fleet Admin';
+      });
+    }
 
     el('btn-stu-back-login').addEventListener('click', () => {
       el('stu-pending-box').classList.add('hidden');
@@ -649,6 +711,7 @@
 
     let profileRef = null;
     auth.onAuthStateChanged((user) => {
+      if (registrationInProgress) return;
       if (profileRef) {
         profileRef.off();
         profileRef = null;
@@ -668,31 +731,72 @@
       }
 
       profileRef = db.ref(`students/${user.uid}`);
-      profileRef.on('value', (snap) => {
-        const p = snap.exists() ? snap.val() : null;
-        currentProfile = p ? { uid: user.uid, ...p } : null;
+      profileRef.on(
+        'value',
+        (snap) => {
+          if (registrationInProgress) return;
+          const p = snap.exists() ? snap.val() : null;
+          currentProfile = p ? { uid: user.uid, ...p } : null;
 
-        if (!p || p.approvalStatus === 'pending' || p.approvalStatus === 'rejected' || p.active === false) {
-          el('stu-lock-title').textContent =
-            p && p.approvalStatus === 'rejected'
-              ? 'Registration Declined'
-              : p && p.active === false && p.approvalStatus !== 'pending'
-              ? 'Account Suspended'
-              : 'Pending Admin Approval';
-          el('stu-lock-msg').textContent =
-            p && p.approvalStatus === 'rejected'
-              ? p.rejectionReason || 'Contact JCE Transport Office.'
-              : p && p.active === false && p.approvalStatus !== 'pending'
-              ? 'Your student access was temporarily suspended by the Fleet Manager.'
-              : 'Your registration is awaiting Fleet Administrator approval.';
+          const completeForm = el('stu-lock-complete-form');
+          const lockRefresh = el('btn-lock-refresh');
+          const lockBadge = el('stu-lock-badge');
+
+          if (!p) {
+            if (lockBadge) lockBadge.textContent = 'STUDENT REGISTRATION INCOMPLETE';
+            el('stu-lock-title').textContent = 'Complete Student Registration';
+            el('stu-lock-msg').textContent =
+              `Signed in as ${user.email || 'student'} (UID: ${user.uid}), but no student request record exists in Firebase yet. Fill your details below to send your approval request to the Fleet Admin app.`;
+            if (completeForm) completeForm.classList.remove('hidden');
+            if (lockRefresh) lockRefresh.classList.add('hidden');
+            populateBusDropdown('comp-bus', 'BUS_01');
+            syncAllChipGroups();
+            evaluateGateVisibility();
+            return;
+          }
+
+          if (completeForm) completeForm.classList.add('hidden');
+          if (lockRefresh) lockRefresh.classList.remove('hidden');
+          showNotice('stu-lock-error', '');
+
+          if (p.approvalStatus === 'pending' || p.approvalStatus === 'rejected' || p.active === false) {
+            if (lockBadge) {
+              lockBadge.textContent =
+                p.approvalStatus === 'rejected'
+                  ? 'REGISTRATION DECLINED'
+                  : p.active === false && p.approvalStatus !== 'pending'
+                  ? 'ACCOUNT SUSPENDED'
+                  : 'STATUS: PENDING APPROVAL';
+            }
+            el('stu-lock-title').textContent =
+              p.approvalStatus === 'rejected'
+                ? 'Registration Declined'
+                : p.active === false && p.approvalStatus !== 'pending'
+                ? 'Account Suspended'
+                : 'Pending Admin Approval';
+            el('stu-lock-msg').textContent =
+              p.approvalStatus === 'rejected'
+                ? p.rejectionReason || 'Contact JCE Transport Office.'
+                : p.active === false && p.approvalStatus !== 'pending'
+                ? 'Your student access was temporarily suspended by the Fleet Manager.'
+                : `Your request (${p.name || 'Student'} • ${p.usn || '--'}) is waiting in the Fleet Admin app (Users → Pending). Access unlocks automatically once approved.`;
+            evaluateGateVisibility();
+            return;
+          }
+
+          localStorage.setItem(`${CACHE_PREFIX}${user.uid}`, JSON.stringify(currentProfile));
+          applyProfileToUi(currentProfile);
           evaluateGateVisibility();
-          return;
+        },
+        (err) => {
+          if (registrationInProgress) return;
+          const completeForm = el('stu-lock-complete-form');
+          if (completeForm) completeForm.classList.add('hidden');
+          el('stu-lock-title').textContent = 'Database Access Error';
+          el('stu-lock-msg').textContent = `Firebase could not verify your student profile (${err.message}).`;
+          evaluateGateVisibility();
         }
-
-        localStorage.setItem(`${CACHE_PREFIX}${user.uid}`, JSON.stringify(currentProfile));
-        applyProfileToUi(currentProfile);
-        evaluateGateVisibility();
-      });
+      );
     });
   }
 
@@ -703,6 +807,7 @@
     onRoutesUpdate: function (routes) {
       latestRoutes = routes || latestRoutes;
       populateBusDropdown('reg-bus', el('reg-bus') ? el('reg-bus').value : 'BUS_01');
+      populateBusDropdown('comp-bus', el('comp-bus') ? el('comp-bus').value : 'BUS_01');
       if (currentProfile) {
         applyProfileToUi(currentProfile);
       }
@@ -710,6 +815,7 @@
     onBusesUpdate: function (busData) {
       latestBuses = busData || {};
       populateBusDropdown('reg-bus', el('reg-bus') ? el('reg-bus').value : 'BUS_01');
+      populateBusDropdown('comp-bus', el('comp-bus') ? el('comp-bus').value : 'BUS_01');
       if (currentProfile) {
         applyProfileToUi(currentProfile);
       }

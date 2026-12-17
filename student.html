@@ -10,7 +10,7 @@
 
     <!-- Base & Student Stylesheets -->
     <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/student.css?v=20261217_3">
+    <link rel="stylesheet" href="css/student.css?v=20261217_4">
 
     <!-- PWA & iOS Standalone Configuration -->
     <meta name="theme-color" content="#0B152D">
@@ -169,9 +169,46 @@
 
     <section id="student-lock-overlay" class="pwa-auth-shell hidden">
         <div class="pwa-auth-card">
-            <span class="pwa-portal-badge">ACCESS RESTRICTED</span>
+            <span id="stu-lock-badge" class="pwa-portal-badge">ACCESS RESTRICTED</span>
             <h2 id="stu-lock-title">Pending Admin Approval</h2>
             <p id="stu-lock-msg" class="pwa-muted"></p>
+            <div id="stu-lock-error" class="pwa-alert hidden"></div>
+            <div id="stu-lock-complete-form" class="pwa-reg-fields hidden">
+                <label for="comp-name">Full Name *</label>
+                <input id="comp-name" type="text" placeholder="Your full name">
+                <label for="comp-usn">USN / College ID *</label>
+                <input id="comp-usn" type="text" placeholder="e.g. 2JI23CS045">
+                <label for="comp-phone">Mobile Number *</label>
+                <input id="comp-phone" type="tel" placeholder="10-digit mobile number">
+                <label>Branch *</label>
+                <div id="comp-branch-chips" class="pwa-chip-row" data-select-id="comp-branch"></div>
+                <select id="comp-branch" class="hidden">
+                    <option value="CSE">CSE</option>
+                    <option value="ECE">ECE</option>
+                    <option value="EEE">EEE</option>
+                    <option value="AIML">AIML</option>
+                    <option value="ME">ME</option>
+                    <option value="CIVIL">CIVIL</option>
+                    <option value="MBA">MBA</option>
+                    <option value="MCA">MCA</option>
+                </select>
+                <label>Semester *</label>
+                <div id="comp-sem-chips" class="pwa-chip-row" data-select-id="comp-sem"></div>
+                <select id="comp-sem" class="hidden">
+                    <option value="1st">1st</option>
+                    <option value="2nd">2nd</option>
+                    <option value="3rd">3rd</option>
+                    <option value="4th">4th</option>
+                    <option value="5th">5th</option>
+                    <option value="6th">6th</option>
+                    <option value="7th">7th</option>
+                    <option value="8th">8th</option>
+                </select>
+                <label>Preferred Bus / Route *</label>
+                <div id="comp-bus-chips" class="pwa-chip-row" data-select-id="comp-bus"></div>
+                <select id="comp-bus" class="hidden"></select>
+                <button type="button" id="btn-complete-student-reg" class="pwa-btn-primary">Submit Request to Fleet Admin</button>
+            </div>
             <p id="stu-lock-contact" class="pwa-muted"></p>
             <button type="button" id="btn-lock-refresh" class="pwa-btn-primary">Check Approval Status</button>
             <button type="button" id="btn-lock-signout" class="pwa-btn-outline">Sign Out</button>
@@ -678,9 +715,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20261217_3"></script>
-    <script src="js/student.js?v=20261217_3"></script>
-    <script src="js/student-pwa-portal.js?v=20261217_3"></script>
+    <script src="js/firebase-config.js?v=20261217_4"></script>
+    <script src="js/student.js?v=20261217_4"></script>
+    <script src="js/student-pwa-portal.js?v=20261217_4"></script>
 </body>
 
 </html>
