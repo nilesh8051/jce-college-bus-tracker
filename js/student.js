@@ -155,7 +155,7 @@ class StudentMapApp {
         this.setupEventListeners();
         this.connectFirebase();
         this.startDecayTimer();
-        this.initStudentLocation();
+        // Location is strictly optional; only requested when user taps "Enable My GPS"
     }
 
     /**
@@ -297,7 +297,31 @@ class StudentMapApp {
             this.updateDiagnosticHUD();
         });
 
-        // 2. Real-time /buses listener
+        // 2. Real-time /routes & /system listeners so Admin changes reflect immediately
+        db.ref('routes').on('value', (snap) => {
+            if (snap && snap.exists()) {
+                window.APP_CONFIG.ROUTES = { ...(window.APP_CONFIG.ROUTES || {}), ...(snap.val() || {}) };
+                this.renderBusList();
+                this.updateSelectedBusPanel();
+                this.updateRouteStopMarkers(this.selectedBusId);
+                if (window.studentPortal && window.studentPortal.onRoutesUpdate) {
+                    window.studentPortal.onRoutesUpdate(window.APP_CONFIG.ROUTES);
+                }
+            }
+        });
+
+        db.ref('system').on('value', (snap) => {
+            if (snap && snap.exists()) {
+                const cfg = snap.val() || {};
+                if (cfg.liveThresholdMs) window.APP_CONFIG.STATUS_LIVE_THRESHOLD_MS = cfg.liveThresholdMs;
+                if (cfg.staleThresholdMs) window.APP_CONFIG.STATUS_STALE_THRESHOLD_MS = cfg.staleThresholdMs;
+                if (window.studentPortal && window.studentPortal.onSystemConfig) {
+                    window.studentPortal.onSystemConfig(cfg);
+                }
+            }
+        });
+
+        // 3. Real-time /buses listener
         const busesRef = db.ref('buses');
         this.listenerState = "LISTENING";
         this.updateDiagnosticHUD();
@@ -905,6 +929,24 @@ class StudentMapApp {
             });
         }
 
+        const disableLocBtn = document.getElementById('btn-disable-location');
+        if (disableLocBtn) {
+            disableLocBtn.addEventListener('click', () => {
+                if (this.locationWatchId !== null && navigator.geolocation) {
+                    navigator.geolocation.clearWatch(this.locationWatchId);
+                    this.locationWatchId = null;
+                }
+                this.studentLocation = null;
+                this.hasLocationPermission = false;
+                if (this.studentMarker && this.map) { this.map.removeLayer(this.studentMarker); this.studentMarker = null; }
+                if (this.studentAccuracyCircle && this.map) { this.map.removeLayer(this.studentAccuracyCircle); this.studentAccuracyCircle = null; }
+                disableLocBtn.classList.add('hidden');
+                this.updateLocationStatusPill('inactive', 'Location Off (Optional)');
+                this.updateSelectedBusProximity();
+                this.renderBusList();
+            });
+        }
+
         // 2. Floating Map Action Buttons
         const myLocationBtn = document.getElementById('btn-my-location');
         if (myLocationBtn) {
@@ -1073,6 +1115,8 @@ class StudentMapApp {
         }
 
         // Set loading state
+        const disableLocBtn = document.getElementById('btn-disable-location');
+        if (disableLocBtn) disableLocBtn.classList.remove('hidden');
         this.isLocating = true;
         if (myLocationBtn && panToStudent) {
             myLocationBtn.classList.add('locating');

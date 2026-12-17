@@ -12,6 +12,14 @@
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/student.css">
 
+    <!-- PWA & iOS Standalone Configuration -->
+    <meta name="theme-color" content="#0B152D">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="JCE Bus">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="assets/logo.png">
+
     <!-- Leaflet Map CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
@@ -44,6 +52,7 @@
                     <a href="index.html" class="header-nav-link">Home</a>
                     <a href="index.html#campus-routes-section" class="header-nav-link">Routes</a>
                     <a href="driver.html" class="header-nav-link driver-link">Driver Portal</a>
+                    <a href="admin.html" class="header-nav-link">Admin Portal</a>
                 </nav>
             </div>
         </div>
@@ -54,6 +63,85 @@
             <span class="network-status-text">TRANSPORT NETWORK ONLINE</span>
         </div>
     </header>
+
+    <!-- Dismissible iOS Safari Add to Home Screen Banner -->
+    <div id="ios-install-banner" class="ios-install-banner hidden" role="region" aria-label="Install iOS App">
+        <span>📲 On iPhone: tap <strong>Share</strong> &rarr; <strong>Add to Home Screen</strong> to install JCE Bus Tracker.</span>
+        <button type="button" id="btn-dismiss-ios-banner" class="btn-ios-dismiss" aria-label="Dismiss install banner">✕</button>
+    </div>
+
+    <!-- Student Auth & Registration Gate (No Guest Mode) -->
+    <section id="student-auth-overlay" class="pwa-auth-shell">
+        <div id="stu-auth-form-card" class="pwa-auth-card">
+            <span class="pwa-portal-badge">STUDENT PORTAL • LOGIN REQUIRED</span>
+            <div class="pwa-auth-tabs">
+                <button type="button" id="tab-stu-signin" class="pwa-auth-tab active">Sign In</button>
+                <button type="button" id="tab-stu-register" class="pwa-auth-tab">Register</button>
+            </div>
+            <div id="stu-auth-error" class="pwa-alert hidden"></div>
+            <div id="stu-reg-fields" class="pwa-reg-fields hidden">
+                <label for="reg-name">Full Name *</label>
+                <input id="reg-name" type="text" placeholder="Your full name">
+                <label for="reg-usn">USN / College ID *</label>
+                <input id="reg-usn" type="text" placeholder="e.g. 2JI23CS045">
+                <label for="reg-phone">Mobile Number *</label>
+                <input id="reg-phone" type="tel" placeholder="10-digit mobile number">
+                <div class="pwa-two-col">
+                    <div>
+                        <label for="reg-branch">Branch *</label>
+                        <select id="reg-branch">
+                            <option value="CSE">CSE</option>
+                            <option value="ECE">ECE</option>
+                            <option value="EEE">EEE</option>
+                            <option value="AIML">AIML</option>
+                            <option value="ME">ME</option>
+                            <option value="CIVIL">CIVIL</option>
+                            <option value="MBA">MBA</option>
+                            <option value="MCA">MCA</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="reg-sem">Semester *</label>
+                        <select id="reg-sem">
+                            <option value="1st">1st</option>
+                            <option value="2nd">2nd</option>
+                            <option value="3rd">3rd</option>
+                            <option value="4th">4th</option>
+                            <option value="5th">5th</option>
+                            <option value="6th">6th</option>
+                            <option value="7th">7th</option>
+                            <option value="8th">8th</option>
+                        </select>
+                    </div>
+                </div>
+                <label for="reg-bus">Preferred Bus / Route *</label>
+                <select id="reg-bus"></select>
+            </div>
+            <label for="stu-email">College Email *</label>
+            <input id="stu-email" type="email" placeholder="student@jce.ac.in" autocomplete="email">
+            <label for="stu-password">Password *</label>
+            <input id="stu-password" type="password" placeholder="Minimum 6 characters" autocomplete="current-password">
+            <button type="button" id="btn-stu-submit-auth" class="pwa-btn-primary">SIGN IN TO TRACK BUSES</button>
+        </div>
+
+        <div id="stu-pending-box" class="pwa-auth-card hidden">
+            <span class="pwa-portal-badge">STATUS: PENDING APPROVAL</span>
+            <h2>Registration Submitted Successfully!</h2>
+            <p id="stu-pending-summary" class="pwa-muted"></p>
+            <p class="pwa-muted">Your registration is awaiting verification from the JCE Fleet Administrator. You can sign in once approved.</p>
+            <p id="stu-pending-contact" class="pwa-muted"></p>
+            <button type="button" id="btn-stu-back-login" class="pwa-btn-primary">Go to Sign In</button>
+        </div>
+    </section>
+
+    <section id="student-lock-overlay" class="pwa-auth-shell hidden">
+        <div class="pwa-auth-card">
+            <span class="pwa-portal-badge">ACCESS RESTRICTED</span>
+            <h2 id="stu-lock-title">Pending Admin Approval</h2>
+            <p id="stu-lock-msg" class="pwa-muted"></p>
+            <button type="button" id="btn-lock-signout" class="pwa-btn-outline">Sign Out</button>
+        </div>
+    </section>
 
     <!-- Configuration Reminder Banner (Preserved) -->
     <div id="config-banner" class="config-banner hidden" role="alert">
@@ -179,13 +267,17 @@
                         <span class="btn-action-label">Full Map</span>
                     </button>
 
-                    <!-- Lower Right Controls Group (My Location) -->
+                    <!-- Lower Right Controls Group (Optional Location Toggle) -->
                     <div class="map-lower-right-group">
                         <!-- Branded Dark Navy My Location Button -->
                         <button type="button" id="btn-my-location" class="btn-my-location-pill"
-                            title="Show my current location" aria-label="Show my location">
+                            title="Optional: Enable my local GPS" aria-label="Enable my location">
                             <span class="location-arrow-icon" aria-hidden="true">📍</span>
-                            <span class="btn-action-label">My Location</span>
+                            <span class="btn-action-label">Enable My GPS</span>
+                        </button>
+                        <button type="button" id="btn-disable-location" class="btn-my-location-pill hidden"
+                            title="Turn off my local GPS" aria-label="Disable my location">
+                            <span class="btn-action-label">GPS Off</span>
                         </button>
                     </div>
                 </div>
@@ -283,6 +375,88 @@
             </div>
         </section>
 
+        <!-- 7. STUDENT PROFILE, TRANSIT SYNC, FEEDBACK, ISSUE & CONTACT -->
+        <section id="student-portal-section" class="transit-section pwa-portal-grid" aria-label="Student Profile & Support">
+            <div class="pwa-auth-card">
+                <h3>Student Profile &amp; Cloud Sync</h3>
+                <div id="prof-notice" class="pwa-alert hidden"></div>
+                <label for="prof-name">Full Name</label>
+                <input id="prof-name" type="text" placeholder="Your full name">
+                <div class="pwa-two-col">
+                    <div>
+                        <label for="prof-usn">USN (Locked)</label>
+                        <input id="prof-usn" type="text" readonly>
+                    </div>
+                    <div>
+                        <label for="prof-phone">Mobile Number</label>
+                        <input id="prof-phone" type="tel" placeholder="10-digit phone">
+                    </div>
+                </div>
+                <div class="pwa-two-col">
+                    <div>
+                        <label for="prof-branch">Branch</label>
+                        <select id="prof-branch">
+                            <option value="CSE">CSE</option>
+                            <option value="ECE">ECE</option>
+                            <option value="EEE">EEE</option>
+                            <option value="AIML">AIML</option>
+                            <option value="ME">ME</option>
+                            <option value="CIVIL">CIVIL</option>
+                            <option value="MBA">MBA</option>
+                            <option value="MCA">MCA</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="prof-sem">Semester</label>
+                        <select id="prof-sem">
+                            <option value="1st">1st</option>
+                            <option value="2nd">2nd</option>
+                            <option value="3rd">3rd</option>
+                            <option value="4th">4th</option>
+                            <option value="5th">5th</option>
+                            <option value="6th">6th</option>
+                            <option value="7th">7th</option>
+                            <option value="8th">8th</option>
+                        </select>
+                    </div>
+                </div>
+                <label for="prof-bus">Preferred Bus</label>
+                <select id="prof-bus"></select>
+                <label for="prof-stop">Preferred Boarding Stop</label>
+                <select id="prof-stop"></select>
+                <div class="pwa-two-col">
+                    <button type="button" id="btn-save-profile" class="pwa-btn-primary">Save &amp; Sync Profile</button>
+                    <button type="button" id="btn-stu-signout" class="pwa-btn-outline">Sign Out</button>
+                </div>
+            </div>
+
+            <div class="pwa-auth-card">
+                <h3>Feedback &amp; Issue Reporting</h3>
+                <p class="pwa-muted">Submit suggestions via the official JCE Google Form or report a bus/app issue directly to the Fleet Manager.</p>
+                <a id="btn-open-feedback-form" href="#" target="_blank" rel="noopener" class="pwa-btn-primary hidden" style="text-align:center;text-decoration:none;display:block;">Open Google Feedback Form</a>
+                <p id="feedback-form-empty" class="pwa-muted">Google Feedback Form link not configured yet by Fleet Manager.</p>
+                <hr style="border:none;border-top:1px solid #E2E8F0;margin:4px 0;">
+                <div id="issue-notice" class="pwa-alert hidden"></div>
+                <label for="issue-category">Issue Category</label>
+                <select id="issue-category">
+                    <option value="route">Route</option>
+                    <option value="delay">Timing / Delay</option>
+                    <option value="app">App Issue</option>
+                    <option value="other">Other</option>
+                </select>
+                <label for="issue-message">Issue Details</label>
+                <textarea id="issue-message" rows="3" placeholder="Describe the issue or complaint..."></textarea>
+                <button type="button" id="btn-submit-issue" class="pwa-btn-outline">Submit Issue to Admin</button>
+            </div>
+
+            <div class="pwa-auth-card">
+                <h3>Contact Fleet Manager</h3>
+                <p class="pwa-muted">Reach the JCE Transport Administrator directly by phone or email.</p>
+                <a id="btn-contact-call" href="#" class="pwa-btn-outline hidden" style="text-align:center;text-decoration:none;display:block;">Call Fleet Manager</a>
+                <a id="btn-contact-email" href="#" class="pwa-btn-outline hidden" style="text-align:center;text-decoration:none;display:block;">Email Fleet Manager</a>
+            </div>
+        </section>
+
     </main>
 
     <!-- 7. OFFICIAL JCE FOOTER -->
@@ -335,6 +509,10 @@
             </span>
             <span class="nav-label">ROUTES</span>
         </a>
+        <button type="button" class="bottom-nav-item" id="nav-item-profile" aria-label="Student Profile">
+            <span class="nav-icon">👤</span>
+            <span class="nav-label">PROFILE</span>
+        </button>
     </nav>
 
     <!-- Leaflet Map Engine -->
@@ -347,8 +525,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20260907_3"></script>
-    <script src="js/student.js?v=20260907_3"></script>
+    <script src="js/firebase-config.js?v=20261217_1"></script>
+    <script src="js/student.js?v=20261217_1"></script>
+    <script src="js/student-pwa-portal.js?v=20261217_1"></script>
 </body>
 
 </html>

@@ -33,8 +33,10 @@ interface LiveMapScreenProps {
   selectedBusId: string;
   onSelectBus: (busId: string) => void;
   studentCoords: Coordinates | null;
+  locationEnabled: boolean;
   locationDenied: boolean;
   onRequestLocation: () => Promise<Coordinates | null>;
+  onDisableLocation: () => void;
   nowMs: number;
   errorMessage: string | null;
   onRetry: () => void;
@@ -47,8 +49,10 @@ export const LiveMapScreen: React.FC<LiveMapScreenProps> = ({
   selectedBusId,
   onSelectBus,
   studentCoords,
+  locationEnabled,
   locationDenied,
   onRequestLocation,
+  onDisableLocation,
   nowMs,
   errorMessage,
   onRetry,
@@ -166,6 +170,7 @@ export const LiveMapScreen: React.FC<LiveMapScreenProps> = ({
         selectedBusId={selectedBus?.busId || selectedBusId}
         selectedRoute={routesMap[selectedBus?.busId || selectedBusId]}
         studentCoords={studentCoords}
+        locationEnabled={locationEnabled}
         nowMs={nowMs}
         liveThresholdMs={systemConfig.liveThresholdMs}
         staleThresholdMs={systemConfig.staleThresholdMs}
@@ -173,6 +178,7 @@ export const LiveMapScreen: React.FC<LiveMapScreenProps> = ({
         onToggleFullScreen={() => setIsFullScreen((v) => !v)}
         onSelectBus={onSelectBus}
         onRequestStudentLocation={onRequestLocation}
+        onDisableStudentLocation={onDisableLocation}
       />
 
       {selectedBus ? (

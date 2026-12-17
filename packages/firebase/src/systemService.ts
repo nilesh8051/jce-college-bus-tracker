@@ -9,6 +9,9 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
   maintenanceMode: false,
   allowGuestStudentTracking: false,
   announcement: '',
+  feedbackFormUrl: '',
+  adminContactEmail: 'transport@jce.ac.in',
+  adminContactPhone: '',
   liveThresholdMs: FRESHNESS_THRESHOLDS.STATUS_LIVE_THRESHOLD_MS,
   staleThresholdMs: FRESHNESS_THRESHOLDS.STATUS_STALE_THRESHOLD_MS,
 };

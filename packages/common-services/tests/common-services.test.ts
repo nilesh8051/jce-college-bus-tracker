@@ -13,7 +13,9 @@ import {
   getCalculatedBusStatus,
   INITIAL_BUSES,
   INITIAL_ROUTES,
+  JCE_BRANCHES,
   JCE_CAMPUS_COORDS,
+  JCE_SEMESTERS,
   MemoryQueueStorage,
   OfflineGpsQueue,
   sanitizeAnalyticsData,
@@ -328,4 +330,11 @@ test('sanitizeAnalyticsData enforces app separation and strips PII & GPS', () =>
   assert.equal(clean.latitude, undefined);
   assert.equal(clean.longitude, undefined);
   assert.equal(clean.name, undefined);
+});
+
+test('JCE_BRANCHES includes EEE and removes ISE and OTHER', () => {
+  assert.equal((JCE_BRANCHES as readonly string[]).includes('EEE'), true);
+  assert.equal((JCE_BRANCHES as readonly string[]).includes('ISE'), false);
+  assert.equal((JCE_BRANCHES as readonly string[]).includes('OTHER'), false);
+  assert.equal(JCE_SEMESTERS.length, 8);
 });

@@ -6,18 +6,22 @@ import { Coordinates } from '@jce/common-services';
 export interface StudentLocationState {
   coords: (Coordinates & { accuracy: number | null }) | null;
   permissionStatus: 'undetermined' | 'granted' | 'denied';
+  isLocationEnabled: boolean;
   isLocating: boolean;
   errorMessage: string | null;
   requestLocation: () => Promise<Coordinates | null>;
+  disableLocation: () => void;
 }
 
 /**
- * 100% client-side local GPS hook for Student distance & map marker.
+ * Optional 100% client-side local GPS hook for Student distance & map marker.
+ * Never prompts for location automatically on app launch; student toggles manually.
  * Coordinates are never transmitted to Firebase.
  */
-export function useStudentLocation(enabled: boolean): StudentLocationState {
+export function useStudentLocation(allowed: boolean): StudentLocationState {
   const [coords, setCoords] = useState<(Coordinates & { accuracy: number | null }) | null>(null);
   const [permissionStatus, setPermissionStatus] = useState<'undetermined' | 'granted' | 'denied'>('undetermined');
+  const [isLocationEnabled, setIsLocationEnabled] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const watchSubRef = useRef<Location.LocationSubscription | null>(null);
@@ -28,6 +32,13 @@ export function useStudentLocation(enabled: boolean): StudentLocationState {
       watchSubRef.current = null;
     }
   }, []);
+
+  const disableLocation = useCallback(() => {
+    stopWatcher();
+    setIsLocationEnabled(false);
+    setCoords(null);
+    setErrorMessage(null);
+  }, [stopWatcher]);
 
   const startWatcher = useCallback(async () => {
     if (watchSubRef.current) return;
@@ -59,12 +70,14 @@ export function useStudentLocation(enabled: boolean): StudentLocationState {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         setPermissionStatus('denied');
+        setIsLocationEnabled(false);
         setErrorMessage('Location permission denied. Enable it in Settings to see bus proximity.');
         setIsLocating(false);
         return null;
       }
 
       setPermissionStatus('granted');
+      setIsLocationEnabled(true);
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
@@ -85,24 +98,13 @@ export function useStudentLocation(enabled: boolean): StudentLocationState {
   }, [startWatcher]);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!allowed || !isLocationEnabled) {
       stopWatcher();
       return;
     }
 
-    let mounted = true;
-    Location.getForegroundPermissionsAsync().then(({ status }) => {
-      if (!mounted) return;
-      if (status === 'granted') {
-        setPermissionStatus('granted');
-        requestLocation();
-      } else if (status === 'denied') {
-        setPermissionStatus('denied');
-      }
-    });
-
     const appSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && permissionStatus === 'granted') {
+      if (state === 'active' && permissionStatus === 'granted' && isLocationEnabled) {
         startWatcher();
       } else if (state !== 'active') {
         stopWatcher();
@@ -110,17 +112,18 @@ export function useStudentLocation(enabled: boolean): StudentLocationState {
     });
 
     return () => {
-      mounted = false;
       appSub.remove();
       stopWatcher();
     };
-  }, [enabled, permissionStatus, requestLocation, startWatcher, stopWatcher]);
+  }, [allowed, isLocationEnabled, permissionStatus, startWatcher, stopWatcher]);
 
   return {
     coords,
     permissionStatus,
+    isLocationEnabled,
     isLocating,
     errorMessage,
     requestLocation,
+    disableLocation,
   };
 }

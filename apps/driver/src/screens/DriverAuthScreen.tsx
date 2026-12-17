@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
+  Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -10,7 +12,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { BusTelemetry, INITIAL_BUSES, trackAppEvent } from '@jce/common-services';
+import {
+  BusTelemetry,
+  INITIAL_BUSES,
+  INITIAL_ROUTES,
+  RouteDefinition,
+  trackAppEvent,
+} from '@jce/common-services';
 import {
   formatFirebaseAuthError,
   registerDriverRequest,
@@ -37,12 +45,14 @@ interface PendingDriverSummary {
 
 interface DriverAuthScreenProps {
   buses?: BusTelemetry[];
+  routesMap?: Record<string, RouteDefinition>;
   adminContactEmail?: string;
   adminContactPhone?: string;
 }
 
 export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
   buses,
+  routesMap,
   adminContactEmail,
   adminContactPhone,
 }) => {
@@ -51,6 +61,9 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
   const [phone, setPhone] = useState('');
   const [licenseId, setLicenseId] = useState('');
   const [busId, setBusId] = useState('BUS_01');
+  const [selectedRouteName, setSelectedRouteName] = useState('Mahantesh Nagar');
+  const [showBusDropdown, setShowBusDropdown] = useState(false);
+  const [showRouteDropdown, setShowRouteDropdown] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -60,14 +73,31 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
   const [pendingSummary, setPendingSummary] =
     useState<PendingDriverSummary | null>(null);
 
-  const busOptions =
-    buses && buses.length > 0
-      ? buses.map((b) => ({
-          id: b.busId,
-          name: b.name || b.busId,
-          route: b.route || 'Assigned Route',
-        }))
-      : INITIAL_BUSES;
+  const busOptions = useMemo(
+    () =>
+      buses && buses.length > 0
+        ? buses.map((b) => ({
+            id: b.busId,
+            name: b.name || b.busId,
+            vehicleNumber: b.vehicleNumber || 'JCE Fleet',
+            route: b.route || routesMap?.[b.busId]?.routeName || 'Assigned Route',
+          }))
+        : INITIAL_BUSES.map((b) => ({
+            id: b.id,
+            name: b.name,
+            vehicleNumber: b.vehicleNumber,
+            route: b.route,
+          })),
+    [buses, routesMap]
+  );
+
+  const routeOptions = useMemo(() => {
+    const src = routesMap && Object.keys(routesMap).length > 0 ? routesMap : INITIAL_ROUTES;
+    return Object.values(src);
+  }, [routesMap]);
+
+  const currentBusOption =
+    busOptions.find((b) => b.id === busId) || busOptions[0];
 
   const handleSubmit = async () => {
     setError(null);
@@ -109,7 +139,7 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
           phone,
           licenseId,
           busId,
-          route: selectedBus?.route || '',
+          route: selectedRouteName || selectedBus?.route || '',
         });
         trackAppEvent('driver', 'registration_submitted', '/register');
         setPendingSummary({
@@ -182,10 +212,17 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
           </View>
           {adminContactEmail || adminContactPhone ? (
             <View style={styles.summaryBox}>
-              <Text style={styles.summaryLine}>
-                Admin Contact:{' '}
-                {[adminContactEmail, adminContactPhone].filter(Boolean).join(' • ')}
-              </Text>
+              <Text style={styles.summaryLine}>Fleet Manager Contact</Text>
+              {adminContactPhone ? (
+                <TouchableOpacity onPress={() => Linking.openURL(`tel:${adminContactPhone}`).catch(() => {})}>
+                  <Text style={styles.summaryLine}>📞 {adminContactPhone}</Text>
+                </TouchableOpacity>
+              ) : null}
+              {adminContactEmail ? (
+                <TouchableOpacity onPress={() => Linking.openURL(`mailto:${adminContactEmail}`).catch(() => {})}>
+                  <Text style={styles.summaryLine}>✉️ {adminContactEmail}</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ) : null}
           <JceButton
@@ -314,32 +351,113 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
                 onChangeText={setLicenseId}
               />
 
-              <Text style={styles.label}>REQUESTED BUS *</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipsRow}
+              <Text style={styles.label}>SELECT BUS NUMBER * (FIXED VEHICLE)</Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                onPress={() => setShowBusDropdown(true)}
               >
-                {busOptions.map((b) => {
-                  const active = busId === b.id;
-                  return (
-                    <TouchableOpacity
-                      key={b.id}
-                      onPress={() => setBusId(b.id)}
-                      style={[styles.busChip, active && styles.busChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.busChipText,
-                          active && styles.busChipTextActive,
-                        ]}
-                      >
-                        {b.name} ({b.route})
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.dropdownTitle}>
+                    {currentBusOption?.name} ({currentBusOption?.id})
+                  </Text>
+                  <Text style={styles.dropdownSub}>
+                    Vehicle Plate: {currentBusOption?.vehicleNumber || 'Fixed Fleet Vehicle'}
+                  </Text>
+                </View>
+                <Text style={styles.dropdownArrow}>▼</Text>
+              </TouchableOpacity>
+
+              <Text style={styles.label}>SELECT ROUTE *</Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                onPress={() => setShowRouteDropdown(true)}
+              >
+                <Text style={[styles.dropdownTitle, { flex: 1 }]}>
+                  {selectedRouteName || currentBusOption?.route}
+                </Text>
+                <Text style={styles.dropdownArrow}>▼</Text>
+              </TouchableOpacity>
+
+              <Modal visible={showBusDropdown} animationType="fade" transparent>
+                <View style={styles.modalBackdrop}>
+                  <View style={styles.modalSheet}>
+                    <Text style={styles.modalTitle}>Choose Assigned Bus</Text>
+                    <ScrollView style={{ maxHeight: 340 }}>
+                      {busOptions.map((b) => (
+                        <TouchableOpacity
+                          key={b.id}
+                          style={[
+                            styles.modalOption,
+                            busId === b.id && styles.modalOptionActive,
+                          ]}
+                          onPress={() => {
+                            setBusId(b.id);
+                            if (b.route) setSelectedRouteName(b.route);
+                            setShowBusDropdown(false);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.modalOptionTitle,
+                              busId === b.id && styles.modalOptionTitleActive,
+                            ]}
+                          >
+                            {b.name} ({b.id}) • {b.vehicleNumber}
+                          </Text>
+                          <Text style={styles.modalOptionSub}>
+                            Default Route: {b.route}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                    <JceButton
+                      title="Close"
+                      onPress={() => setShowBusDropdown(false)}
+                      variant="outline"
+                    />
+                  </View>
+                </View>
+              </Modal>
+
+              <Modal visible={showRouteDropdown} animationType="fade" transparent>
+                <View style={styles.modalBackdrop}>
+                  <View style={styles.modalSheet}>
+                    <Text style={styles.modalTitle}>Choose Route</Text>
+                    <ScrollView style={{ maxHeight: 340 }}>
+                      {routeOptions.map((r) => (
+                        <TouchableOpacity
+                          key={r.busId}
+                          style={[
+                            styles.modalOption,
+                            selectedRouteName === r.routeName && styles.modalOptionActive,
+                          ]}
+                          onPress={() => {
+                            setSelectedRouteName(r.routeName);
+                            setShowRouteDropdown(false);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.modalOptionTitle,
+                              selectedRouteName === r.routeName && styles.modalOptionTitleActive,
+                            ]}
+                          >
+                            {r.routeName}
+                          </Text>
+                          <Text style={styles.modalOptionSub}>
+                            {r.busId} • {r.stops.length} stops towards JCE
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                    <JceButton
+                      title="Close"
+                      onPress={() => setShowRouteDropdown(false)}
+                      variant="outline"
+                    />
+                  </View>
+                </View>
+              </Modal>
             </>
           ) : null}
 
@@ -624,5 +742,75 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: JCE_COLORS.darkText,
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    backgroundColor: JCE_COLORS.darkElevated,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  dropdownTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: JCE_COLORS.white,
+  },
+  dropdownSub: {
+    fontSize: 11,
+    color: JCE_COLORS.darkMuted,
+    marginTop: 2,
+  },
+  dropdownArrow: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.goldBright,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(7, 14, 30, 0.78)',
+    justifyContent: 'center',
+    padding: JCE_SPACING.lg,
+  },
+  modalSheet: {
+    backgroundColor: JCE_COLORS.darkCard,
+    borderRadius: JCE_RADII.xl,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.gold,
+    padding: JCE_SPACING.lg,
+    gap: 10,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  modalOption: {
+    padding: 12,
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    backgroundColor: JCE_COLORS.darkElevated,
+    marginBottom: 8,
+  },
+  modalOptionActive: {
+    borderColor: JCE_COLORS.gold,
+    backgroundColor: 'rgba(245, 169, 0, 0.16)',
+  },
+  modalOptionTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  modalOptionTitleActive: {
+    color: JCE_COLORS.goldBright,
+  },
+  modalOptionSub: {
+    fontSize: 11,
+    color: JCE_COLORS.darkMuted,
+    marginTop: 2,
   },
 });

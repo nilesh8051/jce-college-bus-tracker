@@ -12,13 +12,13 @@ import {
 } from 'react-native';
 import {
   BusTelemetry,
+  DriverProfile,
   JCE_CAMPUS_COORDS,
   RouteDefinition,
   RouteStop,
 } from '@jce/common-services';
 import {
-  createBusNode,
-  deleteBusNode,
+  assignDriverToBus,
   setBusActiveState,
   upsertBusMetadata,
   upsertRoute,
@@ -33,6 +33,7 @@ import {
 
 interface FleetRoutesScreenProps {
   buses: BusTelemetry[];
+  drivers: DriverProfile[];
   routesMap: Record<string, RouteDefinition>;
   onLogAction: (action: string, target: string, details?: string) => Promise<void>;
 }
@@ -58,19 +59,22 @@ function sanitizeStops(stops: RouteStop[]): RouteStop[] {
 
 export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
   buses,
+  drivers,
   routesMap,
   onLogAction,
 }) => {
   const [subTab, setSubTab] = useState<'buses' | 'routes'>('buses');
   const [editingBus, setEditingBus] = useState<{
-    isNew: boolean;
     id: string;
     name: string;
     route: string;
+    driverUid: string;
     driverName: string;
     vehicleNumber: string;
     active: boolean;
   } | null>(null);
+  const [showRouteDropdown, setShowRouteDropdown] = useState(false);
+  const [showDriverDropdown, setShowDriverDropdown] = useState(false);
 
   const [selectedRouteBusId, setSelectedRouteBusId] = useState(
     buses[0]?.busId || 'BUS_01'
@@ -188,11 +192,17 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
       [index, currentRoute.stops.length]
     );
 
+  const routeOptions = useMemo(() => Object.values(routesMap), [routesMap]);
+  const approvedDrivers = useMemo(
+    () => drivers.filter((d) => d.approvalStatus !== 'rejected'),
+    [drivers]
+  );
+
   const handleSaveBus = async () => {
     if (!editingBus) return;
     const cleanId = editingBus.id.trim().toUpperCase().replace(/\s+/g, '_');
-    if (!cleanId || !editingBus.name.trim() || !editingBus.route.trim()) {
-      Alert.alert('Missing Fields', 'Bus ID, Name, and Route are required.');
+    if (!cleanId || !editingBus.route.trim()) {
+      Alert.alert('Missing Selection', 'Please select a Route from the dropdown list.');
       return;
     }
 
@@ -200,21 +210,33 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
     try {
       const payload = {
         id: cleanId,
-        name: editingBus.name.trim(),
+        name: editingBus.name.trim() || cleanId.replace('_', ' '),
         route: editingBus.route.trim(),
         driverName: editingBus.driverName.trim() || 'Assigned Driver',
-        vehicleNumber: editingBus.vehicleNumber.trim() || 'Pending',
+        vehicleNumber: editingBus.vehicleNumber.trim() || 'Fixed Fleet Plate',
         active: editingBus.active,
       };
-      if (editingBus.isNew) {
-        await createBusNode(payload);
-        await onLogAction('BUS_CREATED', cleanId, `Route: ${payload.route}`);
-      } else {
-        await upsertBusMetadata(payload);
-        await onLogAction('BUS_UPDATED', cleanId, `Plate: ${payload.vehicleNumber}`);
+      await upsertBusMetadata(payload);
+      if (editingBus.driverUid) {
+        const pickedDriver = drivers.find((d) => d.uid === editingBus.driverUid);
+        const mergedAuth = {
+          ...(pickedDriver?.authorizedRoutes || {}),
+          [cleanId]: true,
+        };
+        await assignDriverToBus(
+          editingBus.driverUid,
+          cleanId,
+          payload.route,
+          mergedAuth
+        );
       }
+      await onLogAction(
+        'BUS_ASSIGNMENT_UPDATED',
+        cleanId,
+        `Route: ${payload.route}, Driver: ${payload.driverName}`
+      );
       setEditingBus(null);
-      setFeedback(`Saved ${cleanId} successfully.`);
+      setFeedback(`Updated live assignment for ${cleanId} (${payload.route}).`);
     } catch (err) {
       Alert.alert('Save Failed', (err as Error).message);
     } finally {
@@ -236,29 +258,6 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
     } catch (err) {
       Alert.alert('Update Failed', (err as Error).message);
     }
-  };
-
-  const handleRemoveBus = (bus: BusTelemetry) => {
-    Alert.alert(
-      'Remove Bus?',
-      `Permanently remove ${bus.name || bus.busId} (${bus.busId}) from Firebase fleet tracking?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove Bus',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteBusNode(bus.busId);
-              await onLogAction('BUS_REMOVED', bus.busId, bus.route || '');
-              setFeedback(`Removed ${bus.busId} from fleet.`);
-            } catch (err) {
-              Alert.alert('Remove Failed', (err as Error).message);
-            }
-          },
-        },
-      ]
-    );
   };
 
   const handleAddStop = async () => {
@@ -346,24 +345,14 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
 
         {subTab === 'buses' ? (
           <>
-            <JceButton
-              title="+ Add New Bus"
-              onPress={() =>
-                setEditingBus({
-                  isNew: true,
-                  id: `BUS_${String(buses.length + 1).padStart(2, '0')}`,
-                  name: `Bus ${buses.length + 1}`,
-                  route: '',
-                  driverName: '',
-                  vehicleNumber: '',
-                  active: true,
-                })
-              }
-              variant="primary"
+            <ErrorBanner
+              message="Bus Numbers and Vehicle Registration Plates are fixed. Select a Bus below to assign a Registered Driver or Route from live Firebase options."
+              tone="warning"
             />
 
             {buses.map((bus) => {
               const isActive = bus.active !== false;
+              const matchedDriver = drivers.find((d) => d.busId === bus.busId);
               return (
                 <View key={bus.busId} style={styles.card}>
                   <View style={styles.rowTop}>
@@ -375,7 +364,7 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                         Route: {bus.route || 'Unassigned'}
                       </Text>
                       <Text style={styles.meta}>
-                        Driver: {bus.driverName || '--'} • Plate:{' '}
+                        Driver: {matchedDriver?.name || bus.driverName || '--'} • Plate:{' '}
                         {bus.vehicleNumber || '--'}
                       </Text>
                     </View>
@@ -409,17 +398,17 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                       style={styles.smallBtn}
                       onPress={() =>
                         setEditingBus({
-                          isNew: false,
                           id: bus.busId,
                           name: bus.name || bus.busId,
                           route: bus.route || '',
-                          driverName: bus.driverName || '',
+                          driverUid: matchedDriver?.uid || '',
+                          driverName: matchedDriver?.name || bus.driverName || '',
                           vehicleNumber: bus.vehicleNumber || '',
                           active: isActive,
                         })
                       }
                     >
-                      <Text style={styles.smallBtnText}>Edit Bus</Text>
+                      <Text style={styles.smallBtnText}>Assign Driver &amp; Route</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.smallBtnDanger}
@@ -428,12 +417,6 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                       <Text style={styles.smallBtnDangerText}>
                         {isActive ? 'Deactivate' : 'Reactivate'}
                       </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.smallBtnRemove}
-                      onPress={() => handleRemoveBus(bus)}
-                    >
-                      <Text style={styles.smallBtnRemoveText}>Remove Bus</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -528,7 +511,7 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
         )}
       </ScrollView>
 
-      {/* Bus Add/Edit Modal */}
+      {/* Fixed Bus Assignment Modal (Dropdowns Only — Zero Typing for Driver/Route) */}
       <Modal visible={Boolean(editingBus)} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <ScrollView
@@ -537,58 +520,40 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
           >
             <View style={styles.modalCard}>
               <Text style={styles.busTitle}>
-                {editingBus?.isNew ? 'Add New Bus' : `Edit ${editingBus?.id}`}
+                Assign Driver &amp; Route • {editingBus?.id}
               </Text>
 
-              {editingBus?.isNew ? (
-                <>
-                  <Text style={styles.label}>BUS ID</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={editingBus.id}
-                    autoCapitalize="characters"
-                    onChangeText={(v) =>
-                      setEditingBus((p) => (p ? { ...p, id: v } : p))
-                    }
-                  />
-                </>
-              ) : null}
+              <Text style={styles.label}>FIXED BUS &amp; VEHICLE PLATE (READ-ONLY)</Text>
+              <View style={styles.readOnlyBox}>
+                <Text style={styles.readOnlyMain}>
+                  {editingBus?.name} ({editingBus?.id})
+                </Text>
+                <Text style={styles.readOnlySub}>
+                  Vehicle Number: {editingBus?.vehicleNumber || 'Fixed Fleet Plate'}
+                </Text>
+              </View>
 
-              <Text style={styles.label}>BUS NAME</Text>
-              <TextInput
-                style={styles.input}
-                value={editingBus?.name || ''}
-                onChangeText={(v) =>
-                  setEditingBus((p) => (p ? { ...p, name: v } : p))
-                }
-              />
+              <Text style={styles.label}>SELECT ROUTE (OPTION LIST)</Text>
+              <TouchableOpacity
+                style={styles.dropdownBox}
+                onPress={() => setShowRouteDropdown(true)}
+              >
+                <Text style={styles.dropdownText}>
+                  {editingBus?.route || 'Tap to choose Route...'}
+                </Text>
+                <Text style={styles.dropdownCaret}>▼</Text>
+              </TouchableOpacity>
 
-              <Text style={styles.label}>ROUTE NAME</Text>
-              <TextInput
-                style={styles.input}
-                value={editingBus?.route || ''}
-                onChangeText={(v) =>
-                  setEditingBus((p) => (p ? { ...p, route: v } : p))
-                }
-              />
-
-              <Text style={styles.label}>ASSIGNED DRIVER NAME</Text>
-              <TextInput
-                style={styles.input}
-                value={editingBus?.driverName || ''}
-                onChangeText={(v) =>
-                  setEditingBus((p) => (p ? { ...p, driverName: v } : p))
-                }
-              />
-
-              <Text style={styles.label}>VEHICLE NUMBER</Text>
-              <TextInput
-                style={styles.input}
-                value={editingBus?.vehicleNumber || ''}
-                onChangeText={(v) =>
-                  setEditingBus((p) => (p ? { ...p, vehicleNumber: v } : p))
-                }
-              />
+              <Text style={styles.label}>SELECT REGISTERED DRIVER (OPTION LIST)</Text>
+              <TouchableOpacity
+                style={styles.dropdownBox}
+                onPress={() => setShowDriverDropdown(true)}
+              >
+                <Text style={styles.dropdownText}>
+                  {editingBus?.driverName || 'Tap to choose Driver...'}
+                </Text>
+                <Text style={styles.dropdownCaret}>▼</Text>
+              </TouchableOpacity>
 
               <View style={styles.btnRow}>
                 <JceButton
@@ -598,7 +563,7 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                   style={{ flex: 1 }}
                 />
                 <JceButton
-                  title="Save Bus"
+                  title="Save Assignment"
                   onPress={handleSaveBus}
                   loading={saving}
                   variant="primary"
@@ -607,6 +572,84 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
               </View>
             </View>
           </ScrollView>
+        </View>
+      </Modal>
+
+      <Modal visible={showRouteDropdown} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { margin: 20 }]}>
+            <Text style={styles.busTitle}>Choose Route Option</Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              {routeOptions.map((r) => (
+                <TouchableOpacity
+                  key={r.busId}
+                  style={[
+                    styles.optionRow,
+                    editingBus?.route === r.routeName && styles.optionRowActive,
+                  ]}
+                  onPress={() => {
+                    setEditingBus((p) => (p ? { ...p, route: r.routeName } : p));
+                    setShowRouteDropdown(false);
+                  }}
+                >
+                  <Text style={styles.optionTitle}>{r.routeName}</Text>
+                  <Text style={styles.optionSub}>
+                    Default: {r.busId} • {r.stops.length} stops
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <JceButton
+              title="Close"
+              onPress={() => setShowRouteDropdown(false)}
+              variant="outline"
+            />
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showDriverDropdown} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { margin: 20 }]}>
+            <Text style={styles.busTitle}>Choose Registered Driver</Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              {approvedDrivers.length === 0 ? (
+                <Text style={styles.meta}>
+                  No registered drivers available yet. Approve or add a driver under Users first.
+                </Text>
+              ) : (
+                approvedDrivers.map((d) => (
+                  <TouchableOpacity
+                    key={d.uid}
+                    style={[
+                      styles.optionRow,
+                      editingBus?.driverUid === d.uid && styles.optionRowActive,
+                    ]}
+                    onPress={() => {
+                      setEditingBus((p) =>
+                        p
+                          ? { ...p, driverUid: d.uid, driverName: d.name }
+                          : p
+                      );
+                      setShowDriverDropdown(false);
+                    }}
+                  >
+                    <Text style={styles.optionTitle}>
+                      {d.name} ({d.approvalStatus === 'pending' ? 'Pending' : d.active ? 'Active' : 'Inactive'})
+                    </Text>
+                    <Text style={styles.optionSub}>
+                      {d.email} • Current: {d.busId || 'Unassigned'}
+                    </Text>
+                  </TouchableOpacity>
+                ))
+              )}
+            </ScrollView>
+            <JceButton
+              title="Close"
+              onPress={() => setShowDriverDropdown(false)}
+              variant="outline"
+            />
+          </View>
         </View>
       </Modal>
     </View>
@@ -927,5 +970,65 @@ const styles = StyleSheet.create({
     borderRadius: JCE_RADII.xl,
     padding: JCE_SPACING.lg,
     gap: 8,
+  },
+  readOnlyBox: {
+    backgroundColor: JCE_COLORS.bgSubtle,
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+    padding: 10,
+  },
+  readOnlyMain: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
+  readOnlySub: {
+    fontSize: 12,
+    color: JCE_COLORS.textMuted,
+    marginTop: 2,
+  },
+  dropdownBox: {
+    minHeight: 44,
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderStrong,
+    backgroundColor: JCE_COLORS.bgPage,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dropdownText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: JCE_COLORS.textPrimary,
+  },
+  dropdownCaret: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.blue,
+  },
+  optionRow: {
+    padding: 12,
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+    backgroundColor: JCE_COLORS.bgPage,
+    marginBottom: 8,
+  },
+  optionRowActive: {
+    borderColor: JCE_COLORS.blue,
+    backgroundColor: JCE_COLORS.blueSubtle,
+  },
+  optionTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
+  optionSub: {
+    fontSize: 11,
+    color: JCE_COLORS.textMuted,
+    marginTop: 2,
   },
 });

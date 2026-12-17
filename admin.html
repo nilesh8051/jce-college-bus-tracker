@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>JCE Fleet Admin | Super Admin Control Center</title>
+    <meta name="description" content="Official JCE Fleet Admin PWA for managing buses, routes, student/driver approvals, issues, and real-time fleet operations.">
+    <meta name="theme-color" content="#0B152D">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="JCE Admin">
+    <link rel="manifest" href="manifest-admin.json">
+    <link rel="apple-touch-icon" href="assets/logo.png">
+    <link rel="icon" type="image/png" href="assets/logo.png">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <link rel="stylesheet" href="css/admin.css?v=20261217_1">
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d"></script>
+</head>
+
+<body class="admin-layout">
+    <header class="admin-header">
+        <div class="admin-header-inner">
+            <a href="index.html" class="brand-wrap">
+                <img src="assets/logo.png" alt="JCE Logo" class="brand-logo">
+                <div>
+                    <h1>JCE FLEET ADMIN</h1>
+                    <span>SUPER ADMIN CONTROL CENTER</span>
+                </div>
+            </a>
+            <div class="header-right">
+                <span id="admin-conn-pill" class="conn-pill">CONNECTING...</span>
+                <button type="button" id="btn-admin-signout" class="btn-outline hidden">Sign Out</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Admin Auth Gate -->
+    <section id="admin-auth-section" class="auth-shell">
+        <div class="auth-card">
+            <span class="portal-badge">AUTHORIZED ADMIN ONLY</span>
+            <h2>Super Admin Sign In</h2>
+            <p class="muted">Sign in with your verified JCE Fleet Manager Firebase account (<code>/admins/{uid}</code>).</p>
+            <div id="admin-auth-error" class="alert-box hidden"></div>
+            <label for="admin-email">Admin Email</label>
+            <input id="admin-email" type="email" placeholder="admin@jce.ac.in" autocomplete="email">
+            <label for="admin-password">Password</label>
+            <input id="admin-password" type="password" placeholder="Enter password" autocomplete="current-password">
+            <button type="button" id="btn-admin-signin" class="btn-primary">SIGN IN TO ADMIN PORTAL</button>
+            <div class="dev-credit">
+                <strong>Engineered by Nilesh Makannavar.</strong>
+                <span>Civil Engineering Student &bull; JCE Belagavi</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Admin Dashboard -->
+    <main id="admin-dashboard" class="dashboard-main hidden">
+        <nav class="admin-tabs" role="tablist">
+            <button type="button" class="tab-btn active" data-tab="overview">Overview</button>
+            <button type="button" class="tab-btn" data-tab="map">Live Map</button>
+            <button type="button" class="tab-btn" data-tab="fleet">Buses &amp; Routes</button>
+            <button type="button" class="tab-btn" data-tab="users">Users <span id="badge-pending-users" class="pill-count hidden">0</span></button>
+            <button type="button" class="tab-btn" data-tab="system">Issues &amp; Config <span id="badge-open-issues" class="pill-count hidden">0</span></button>
+        </nav>
+
+        <div id="admin-toast" class="toast-banner hidden"></div>
+
+        <!-- TAB: OVERVIEW -->
+        <section id="tab-overview" class="tab-panel">
+            <div id="pending-callout" class="pending-callout hidden">
+                <div>
+                    <strong id="pending-callout-title">Pending Approvals</strong>
+                    <p id="pending-callout-sub"></p>
+                </div>
+                <button type="button" class="btn-gold" data-jump="users">Review</button>
+            </div>
+            <div class="metrics-grid">
+                <div class="metric-box"><span class="m-label">TOTAL BUSES</span><strong id="ov-total">10</strong></div>
+                <div class="metric-box m-live"><span class="m-label">LIVE ON ROUTE</span><strong id="ov-live">0</strong></div>
+                <div class="metric-box m-stale"><span class="m-label">DELAYED</span><strong id="ov-stale">0</strong></div>
+                <div class="metric-box"><span class="m-label">STUDENTS</span><strong id="ov-students">0</strong></div>
+                <div class="metric-box"><span class="m-label">DRIVERS</span><strong id="ov-drivers">0</strong></div>
+                <div class="metric-box"><span class="m-label">OPEN ISSUES</span><strong id="ov-issues">0</strong></div>
+            </div>
+            <div class="card">
+                <div class="card-head">
+                    <h3>Live Fleet Telemetry</h3>
+                    <button type="button" id="btn-export-fleet-csv" class="btn-sm">Export Fleet CSV</button>
+                </div>
+                <div id="overview-fleet-list" class="stack-list"></div>
+            </div>
+        </section>
+
+        <!-- TAB: MAP -->
+        <section id="tab-map" class="tab-panel hidden">
+            <div class="filter-bar">
+                <button type="button" class="chip active" data-map-filter="all">All</button>
+                <button type="button" class="chip" data-map-filter="live">Live</button>
+                <button type="button" class="chip" data-map-filter="stale">Delayed</button>
+                <button type="button" class="chip" data-map-filter="offline">Offline</button>
+            </div>
+            <div id="admin-map" class="map-box"></div>
+            <div id="admin-map-inspector" class="card"></div>
+        </section>
+
+        <!-- TAB: BUSES & ROUTES -->
+        <section id="tab-fleet" class="tab-panel hidden">
+            <div class="card">
+                <h3>Fixed Fleet Assignment (Dropdown Selection Only)</h3>
+                <p class="muted">Bus numbers and vehicle plates are fixed. Select a bus to assign a registered Driver and Route from live Firebase options.</p>
+                <div id="fleet-buses-list" class="stack-list"></div>
+            </div>
+            <div class="card">
+                <div class="card-head">
+                    <h3>Route Stops Manager</h3>
+                    <select id="route-bus-select" aria-label="Select Bus Route"></select>
+                </div>
+                <div id="route-stops-list" class="stack-list"></div>
+                <div class="inline-form">
+                    <input id="new-stop-name" type="text" placeholder="Stop name (e.g. Peeranwadi)">
+                    <input id="new-stop-lat" type="number" step="any" placeholder="Lat (optional)">
+                    <input id="new-stop-lng" type="number" step="any" placeholder="Lng (optional)">
+                    <button type="button" id="btn-add-stop" class="btn-primary">Add Stop</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB: USERS -->
+        <section id="tab-users" class="tab-panel hidden">
+            <div class="subtab-row">
+                <button type="button" class="sub-btn active" data-user-kind="students">Students</button>
+                <button type="button" class="sub-btn" data-user-kind="drivers">Drivers</button>
+            </div>
+            <div class="toolbar-row">
+                <input id="user-search-input" type="search" placeholder="Search name, email, USN, phone, bus...">
+                <select id="user-status-filter" aria-label="Filter user status">
+                    <option value="all">All Statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="suspended">Suspended</option>
+                </select>
+            </div>
+            <div id="users-list-container" class="stack-list"></div>
+        </section>
+
+        <!-- TAB: ISSUES, SYSTEM CONFIG & REPORTS -->
+        <section id="tab-system" class="tab-panel hidden">
+            <div class="card">
+                <h3>Dynamic System Config &amp; Contact Settings</h3>
+                <label for="cfg-feedback-url">Feedback Google Form URL</label>
+                <input id="cfg-feedback-url" type="url" placeholder="https://docs.google.com/forms/...">
+                <label for="cfg-contact-phone">Fleet Manager Mobile Number</label>
+                <input id="cfg-contact-phone" type="tel" placeholder="+91 ...">
+                <label for="cfg-contact-email">Fleet Manager Email ID</label>
+                <input id="cfg-contact-email" type="email" placeholder="transport@jce.ac.in">
+                <label for="cfg-announcement">Campus Announcement Banner</label>
+                <input id="cfg-announcement" type="text" placeholder="Optional announcement for Student & Driver apps">
+                <label class="switch-line">
+                    <input id="cfg-maintenance" type="checkbox">
+                    <span>Maintenance Mode (Locks Student &amp; Driver apps)</span>
+                </label>
+                <button type="button" id="btn-save-config" class="btn-primary">Save Live Configuration</button>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h3>CSV Exports &amp; Free Google Sheets Sync</h3>
+                </div>
+                <p class="muted">Export live snapshots anytime or configure free automated sync + monthly email reports using <code>scripts/google-sheets-sync/Code.gs</code>.</p>
+                <div class="btn-group-wrap">
+                    <button type="button" id="btn-exp-students" class="btn-sm">Export Students CSV</button>
+                    <button type="button" id="btn-exp-drivers" class="btn-sm">Export Drivers CSV</button>
+                    <button type="button" id="btn-exp-issues" class="btn-sm">Export Issues CSV</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Student Reported Issues &amp; Complaints</h3>
+                <div id="issues-list-container" class="stack-list"></div>
+            </div>
+
+            <div class="dev-credit-card">
+                <span class="portal-badge">ABOUT DEVELOPER</span>
+                <strong>Engineered by Nilesh Makannavar.</strong>
+                <span>Civil Engineering Student &bull; JCE Belagavi</span>
+            </div>
+        </section>
+    </main>
+
+    <!-- Bus Assignment Modal -->
+    <div id="bus-assign-modal" class="modal-backdrop hidden">
+        <div class="modal-card">
+            <h3 id="modal-bus-heading">Assign Driver &amp; Route</h3>
+            <p id="modal-bus-fixed" class="muted"></p>
+            <label for="modal-route-select">Select Route</label>
+            <select id="modal-route-select"></select>
+            <label for="modal-driver-select">Select Registered Driver</label>
+            <select id="modal-driver-select"></select>
+            <div class="modal-actions">
+                <button type="button" id="btn-modal-cancel" class="btn-outline">Cancel</button>
+                <button type="button" id="btn-modal-save" class="btn-primary">Save Assignment</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    <script src="js/firebase-config.js?v=20261217_1"></script>
+    <script src="js/admin.js?v=20261217_1"></script>
+</body>
+
+</html>

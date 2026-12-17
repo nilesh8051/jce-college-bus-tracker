@@ -74,11 +74,9 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<'analytics' | 'trips' | 'feedback' | 'config' | 'logs'>('analytics');
   const [announcement, setAnnouncement] = useState(systemConfig.announcement || '');
+  const [feedbackFormUrl, setFeedbackFormUrl] = useState(systemConfig.feedbackFormUrl || '');
   const [adminContactEmail, setAdminContactEmail] = useState(systemConfig.adminContactEmail || '');
   const [adminContactPhone, setAdminContactPhone] = useState(systemConfig.adminContactPhone || '');
-  const [allowGuest, setAllowGuest] = useState(
-    systemConfig.allowGuestStudentTracking !== false
-  );
   const [maintenance, setMaintenance] = useState(
     Boolean(systemConfig.maintenanceMode)
   );
@@ -93,23 +91,19 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
 
   useEffect(() => {
     setAnnouncement(systemConfig.announcement || '');
+    setFeedbackFormUrl(systemConfig.feedbackFormUrl || '');
     setAdminContactEmail(systemConfig.adminContactEmail || '');
     setAdminContactPhone(systemConfig.adminContactPhone || '');
-    setAllowGuest(systemConfig.allowGuestStudentTracking !== false);
     setMaintenance(Boolean(systemConfig.maintenanceMode));
     setLiveSec(String(Math.round((systemConfig.liveThresholdMs || 30000) / 1000)));
     setStaleSec(String(Math.round((systemConfig.staleThresholdMs || 120000) / 1000)));
   }, [systemConfig]);
 
   const handleToggleSwitch = async (
-    field: 'maintenanceMode' | 'allowGuestStudentTracking',
+    field: 'maintenanceMode',
     nextValue: boolean
   ) => {
-    if (field === 'maintenanceMode') {
-      setMaintenance(nextValue);
-    } else {
-      setAllowGuest(nextValue);
-    }
+    setMaintenance(nextValue);
 
     try {
       const updates: Partial<SystemConfig> = { [field]: nextValue };
@@ -125,17 +119,10 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
         `${field}=${nextValue}`
       );
       setFeedback(
-        field === 'maintenanceMode'
-          ? `Maintenance Mode ${nextValue ? 'ENABLED' : 'DISABLED'} live across Student & Driver apps.`
-          : `Student Guest Tracking ${nextValue ? 'enabled' : 'disabled'}.`
+        `Maintenance Mode ${nextValue ? 'ENABLED' : 'DISABLED'} live across Student & Driver apps.`
       );
     } catch (err) {
-      // Roll back switch on error
-      if (field === 'maintenanceMode') {
-        setMaintenance(!nextValue);
-      } else {
-        setAllowGuest(!nextValue);
-      }
+      setMaintenance(!nextValue);
       Alert.alert('Update Failed', (err as Error).message);
     }
   };
@@ -150,16 +137,17 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
     try {
       const updates: Partial<SystemConfig> = {
         announcement: announcement.trim(),
+        feedbackFormUrl: feedbackFormUrl.trim(),
         adminContactEmail: adminContactEmail.trim(),
         adminContactPhone: adminContactPhone.trim(),
-        allowGuestStudentTracking: allowGuest,
+        allowGuestStudentTracking: false,
         maintenanceMode: maintenance,
         liveThresholdMs: liveMs,
         staleThresholdMs: staleMs,
       };
       await updateSystemConfig(updates);
       onUpdateSystemLocal({ ...systemConfig, ...updates, lastUpdated: Date.now() });
-      await onLogAction('SYSTEM_CONFIG_UPDATED', 'system', `Guest=${allowGuest}`);
+      await onLogAction('SYSTEM_CONFIG_UPDATED', 'system', 'Updated contact & feedback config');
       setFeedback('System configuration saved.');
     } catch (err) {
       Alert.alert('Save Failed', (err as Error).message);
@@ -335,19 +323,6 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
             <Text style={styles.cardTitle}>SYSTEM CONFIGURATION</Text>
 
             <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Allow Student Guest Quick Track
-              </Text>
-              <Switch
-                value={allowGuest}
-                onValueChange={(val) =>
-                  handleToggleSwitch('allowGuestStudentTracking', val)
-                }
-                trackColor={{ false: JCE_COLORS.borderStrong, true: JCE_COLORS.live }}
-              />
-            </View>
-
-            <View style={styles.switchRow}>
               <Text style={styles.switchLabel}>Maintenance Mode</Text>
               <Switch
                 value={maintenance}
@@ -357,6 +332,16 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
                 trackColor={{ false: JCE_COLORS.borderStrong, true: JCE_COLORS.danger }}
               />
             </View>
+
+            <Text style={styles.label}>FEEDBACK GOOGLE FORM URL</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="https://docs.google.com/forms/..."
+              autoCapitalize="none"
+              keyboardType="url"
+              value={feedbackFormUrl}
+              onChangeText={setFeedbackFormUrl}
+            />
 
             <Text style={styles.label}>CAMPUS ANNOUNCEMENT BANNER</Text>
             <TextInput

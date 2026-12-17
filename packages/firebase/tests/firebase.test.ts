@@ -91,4 +91,22 @@ test('PWA HTML & JS pages preserve fixed links, Umami Cloud script, and Makannav
   assert.equal(studentHtml.includes('Engineered by Nilesh Makannavar.'), true);
   assert.equal(driverHtml.includes('Engineered by Nilesh Makannavar.'), true);
   assert.equal(authJs.includes('PENDING_APPROVAL'), true);
+
+  const adminHtml = fs.readFileSync(path.join(rootDir, 'admin.html'), 'utf8');
+  const studentJs = fs.readFileSync(path.join(rootDir, 'js/student.js'), 'utf8');
+  const sheetsGs = fs.readFileSync(path.join(rootDir, 'scripts/google-sheets-sync/Code.gs'), 'utf8');
+  const rootRules = fs.readFileSync(path.join(rootDir, 'database.rules.json'), 'utf8');
+  const fbRules = fs.readFileSync(path.join(rootDir, 'firebase/database.rules.json'), 'utf8');
+
+  assert.equal(studentHtml.includes('manifest.json'), true);
+  assert.equal(studentHtml.includes('ios-install-banner'), true);
+  assert.equal(studentHtml.includes('value="EEE"'), true);
+  assert.equal(studentHtml.includes('value="ISE"'), false);
+  assert.equal(studentHtml.includes('value="OTHER"'), false);
+  assert.equal(studentJs.includes('this.initStudentLocation();'), false);
+  assert.equal(studentJs.includes("db.ref('routes').on('value'"), true);
+  assert.equal(adminHtml.includes('manifest-admin.json'), true);
+  assert.equal(sheetsGs.includes('sendMonthlyFleetReport'), true);
+  assert.equal(sheetsGs.includes('archiveAndPruneOldTrips'), true);
+  assert.equal(rootRules, fbRules);
 });

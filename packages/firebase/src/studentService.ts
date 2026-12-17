@@ -79,6 +79,11 @@ function mapRawStudent(uid: string, val: Partial<StudentProfile>): StudentProfil
     photoUrl: val.photoUrl || '',
     preferredBusId: val.preferredBusId,
     preferredStop: val.preferredStop,
+    alertEnabled: val.alertEnabled === true,
+    alertRadiusMeters:
+      typeof val.alertRadiusMeters === 'number' && val.alertRadiusMeters > 0
+        ? val.alertRadiusMeters
+        : 1000,
     role: 'student',
     active: val.active !== false,
     approvalStatus: resolvedApproval,
@@ -114,6 +119,8 @@ export async function updateStudentProfile(
       | 'photoUrl'
       | 'preferredBusId'
       | 'preferredStop'
+      | 'alertEnabled'
+      | 'alertRadiusMeters'
     >
   >
 ): Promise<void> {
@@ -122,7 +129,7 @@ export async function updateStudentProfile(
     throw new Error('Authentication session expired. Please sign in again to update your profile.');
   }
 
-  const cleanPatch: Record<string, string | number> = {
+  const cleanPatch: Record<string, string | number | boolean> = {
     updatedAt: Date.now(),
   };
 
@@ -153,6 +160,17 @@ export async function updateStudentProfile(
   }
   if (typeof updates.preferredStop === 'string') {
     cleanPatch.preferredStop = updates.preferredStop.trim().slice(0, 100);
+  }
+  if (typeof updates.alertEnabled === 'boolean') {
+    cleanPatch.alertEnabled = updates.alertEnabled;
+  }
+  if (
+    typeof updates.alertRadiusMeters === 'number' &&
+    !Number.isNaN(updates.alertRadiusMeters) &&
+    updates.alertRadiusMeters >= 100 &&
+    updates.alertRadiusMeters <= 20000
+  ) {
+    cleanPatch.alertRadiusMeters = Math.round(updates.alertRadiusMeters);
   }
 
   const db = getFirebaseDb();

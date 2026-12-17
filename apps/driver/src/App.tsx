@@ -120,6 +120,7 @@ export default function App() {
         ) : !user || !lookup ? (
           <DriverAuthScreen
             buses={busesList}
+            routesMap={routesMap}
             adminContactEmail={systemConfig.adminContactEmail}
             adminContactPhone={systemConfig.adminContactPhone}
           />
@@ -190,7 +191,9 @@ export default function App() {
                   uid={user.uid}
                   email={user.email || 'Driver Account'}
                   lookup={lookup}
+                  buses={busesList}
                   routesMap={routesMap}
+                  systemConfig={systemConfig}
                   maintenanceMode={Boolean(systemConfig.maintenanceMode)}
                   announcement={systemConfig.announcement || ''}
                 />

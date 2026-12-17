@@ -27,6 +27,7 @@ interface CampusLiveMapProps {
   selectedBusId: string;
   selectedRoute?: RouteDefinition;
   studentCoords: Coordinates | null;
+  locationEnabled: boolean;
   nowMs: number;
   liveThresholdMs?: number;
   staleThresholdMs?: number;
@@ -34,6 +35,7 @@ interface CampusLiveMapProps {
   onToggleFullScreen: () => void;
   onSelectBus: (busId: string) => void;
   onRequestStudentLocation: () => Promise<Coordinates | null>;
+  onDisableStudentLocation: () => void;
 }
 
 export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
@@ -41,6 +43,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
   selectedBusId,
   selectedRoute,
   studentCoords,
+  locationEnabled,
   nowMs,
   liveThresholdMs,
   staleThresholdMs,
@@ -48,6 +51,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
   onToggleFullScreen,
   onSelectBus,
   onRequestStudentLocation,
+  onDisableStudentLocation,
 }) => {
   const cameraRef = useRef<MapLibreGL.CameraRef>(null);
   const [mapError, setMapError] = useState(false);
@@ -120,8 +124,17 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
   };
 
   const focusStudent = async () => {
+    if (locationEnabled && studentCoords) {
+      setFollowBus(false);
+      cameraRef.current?.setCamera({
+        centerCoordinate: [studentCoords.longitude, studentCoords.latitude],
+        zoomLevel: 15.5,
+        animationDuration: 700,
+      });
+      return;
+    }
     setFollowBus(false);
-    const loc = studentCoords || (await onRequestStudentLocation());
+    const loc = await onRequestStudentLocation();
     if (loc) {
       cameraRef.current?.setCamera({
         centerCoordinate: [loc.longitude, loc.latitude],
@@ -312,7 +325,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
             ]}
           />
           <Text style={styles.locPillText}>
-            {studentCoords ? 'GPS Active' : 'GPS Off'}
+            {locationEnabled && studentCoords ? 'My GPS On' : 'My GPS Off'}
           </Text>
         </View>
 
@@ -326,7 +339,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* Bottom Right Quick Focus Buttons */}
+      {/* Bottom Right Quick Focus & Optional Location Toggle */}
       <View style={styles.bottomControls}>
         <TouchableOpacity
           onPress={focusSelectedBus}
@@ -344,8 +357,13 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
         <TouchableOpacity onPress={focusCampus} style={styles.controlBtn}>
           <Text style={styles.controlBtnText}>Campus</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={focusStudent} style={styles.myLocBtn}>
-          <Text style={styles.myLocBtnText}>My Location</Text>
+        <TouchableOpacity
+          onPress={locationEnabled ? onDisableStudentLocation : focusStudent}
+          style={locationEnabled ? styles.controlBtn : styles.myLocBtn}
+        >
+          <Text style={locationEnabled ? styles.controlBtnText : styles.myLocBtnText}>
+            {locationEnabled ? 'GPS Off' : 'Enable My GPS'}
+          </Text>
         </TouchableOpacity>
       </View>
 

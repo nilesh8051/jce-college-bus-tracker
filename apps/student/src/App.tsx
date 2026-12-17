@@ -47,6 +47,7 @@ Notifications.setNotificationHandler({
 });
 
 type StudentTab = 'map' | 'buses' | 'routes' | 'profile';
+const PROFILE_CACHE_PREFIX = 'jce_student_profile_cache_v1_';
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -54,7 +55,6 @@ export default function App() {
   const [checkingApproval, setCheckingApproval] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
-  const [isGuest, setIsGuest] = useState(false);
   const [activeTab, setActiveTab] = useState<StudentTab>('map');
   const [selectedBusId, setSelectedBusId] = useState('BUS_01');
   const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>({
@@ -77,27 +77,50 @@ export default function App() {
 
       setAuthUser(user);
       if (user) {
-        setIsGuest(false);
+        const cacheKey = `${PROFILE_CACHE_PREFIX}${user.uid}`;
+        // Pre-load local cached profile/settings for offline resilience before live onValue sync
+        AsyncStorage.getItem(cacheKey)
+          .then((raw) => {
+            if (!raw) return;
+            const cached = JSON.parse(raw) as StudentProfile;
+            setStudentProfile((prev) => prev || cached);
+            if (cached?.preferredBusId) setSelectedBusId(cached.preferredBusId);
+            setAlertPrefs((prev) => ({
+              enabled:
+                typeof cached.alertEnabled === 'boolean'
+                  ? cached.alertEnabled
+                  : prev.enabled,
+              busId: cached.preferredBusId || prev.busId || 'BUS_01',
+              radiusMeters: cached.alertRadiusMeters || prev.radiusMeters || 1000,
+            }));
+          })
+          .catch(() => {});
+
         unsubProfile = subscribeToStudentProfile(
           user.uid,
           (profile) => {
             setStudentProfile(profile);
-            if (profile?.preferredBusId) {
-              setSelectedBusId(profile.preferredBusId);
-              setAlertPrefs((prev) => ({
-                ...prev,
+            if (profile) {
+              AsyncStorage.setItem(cacheKey, JSON.stringify(profile)).catch(() => {});
+              if (profile.preferredBusId) {
+                setSelectedBusId(profile.preferredBusId);
+              }
+              setAlertPrefs({
+                enabled: Boolean(profile.alertEnabled),
                 busId: profile.preferredBusId || 'BUS_01',
-              }));
+                radiusMeters: profile.alertRadiusMeters || 1000,
+              });
             }
             setAuthReady(true);
           },
           () => {
-            setStudentProfile(null);
             setAuthReady(true);
           }
         );
       } else {
         setStudentProfile(null);
+        setSelectedBusId('BUS_01');
+        setAlertPrefs({ enabled: false, busId: 'BUS_01', radiusMeters: 1000 });
         setAuthReady(true);
       }
     });
@@ -109,12 +132,15 @@ export default function App() {
   }, []);
 
   const studentLoc = useStudentLocation(
-    Boolean(authUser && studentProfile?.approvalStatus !== 'pending' && studentProfile?.approvalStatus !== 'rejected' && studentProfile?.active !== false) || isGuest
+    Boolean(
+      authUser &&
+        studentProfile?.approvalStatus !== 'pending' &&
+        studentProfile?.approvalStatus !== 'rejected' &&
+        studentProfile?.active !== false
+    )
   );
   const transit = useStudentTransitData(studentLoc.coords, alertPrefs);
-  const canAccessTracker = Boolean(
-    authUser || (isGuest && transit.systemConfig.allowGuestStudentTracking === true)
-  );
+  const canAccessTracker = Boolean(authUser);
   const isMaintenance = Boolean(transit.systemConfig.maintenanceMode);
   const isPendingApproval = Boolean(
     authUser && studentProfile && studentProfile.approvalStatus === 'pending'
@@ -276,13 +302,8 @@ export default function App() {
         ) : !canAccessTracker ? (
           <StudentAuthScreen
             buses={transit.buses}
-            allowGuest={transit.systemConfig.allowGuestStudentTracking === true}
             adminContactEmail={transit.systemConfig.adminContactEmail}
             adminContactPhone={transit.systemConfig.adminContactPhone}
-            onContinueAsGuest={() => {
-              trackAppEvent('student', 'guest_mode_entered', '/auth');
-              setIsGuest(true);
-            }}
           />
         ) : (
           <View style={styles.appContainer}>
@@ -304,8 +325,10 @@ export default function App() {
                   selectedBusId={selectedBusId}
                   onSelectBus={setSelectedBusId}
                   studentCoords={studentLoc.coords}
+                  locationEnabled={studentLoc.isLocationEnabled}
                   locationDenied={studentLoc.permissionStatus === 'denied'}
                   onRequestLocation={studentLoc.requestLocation}
+                  onDisableLocation={studentLoc.disableLocation}
                   nowMs={transit.nowMs}
                   errorMessage={transit.errorMessage}
                   onRetry={transit.retryConnection}
@@ -330,18 +353,28 @@ export default function App() {
                 />
               ) : (
                 <ProfileAlertsScreen
-                  isGuest={isGuest}
                   studentProfile={studentProfile}
                   buses={transit.buses}
                   routesMap={transit.routesMap}
+                  systemConfig={transit.systemConfig}
                   userEmail={authUser?.email || null}
                   alertPrefs={alertPrefs}
+                  locationEnabled={studentLoc.isLocationEnabled}
+                  onToggleLocation={(next) =>
+                    next ? studentLoc.requestLocation() : studentLoc.disableLocation()
+                  }
                   onUpdateAlertPrefs={setAlertPrefs}
-                  onRequestSignIn={() => setIsGuest(false)}
                   onProfileSaved={(updates) =>
-                    setStudentProfile((prev) =>
-                      prev ? { ...prev, ...updates } : prev
-                    )
+                    setStudentProfile((prev) => {
+                      const merged = prev ? { ...prev, ...updates } : prev;
+                      if (merged && authUser) {
+                        AsyncStorage.setItem(
+                          `${PROFILE_CACHE_PREFIX}${authUser.uid}`,
+                          JSON.stringify(merged)
+                        ).catch(() => {});
+                      }
+                      return merged;
+                    })
                   }
                 />
               )}

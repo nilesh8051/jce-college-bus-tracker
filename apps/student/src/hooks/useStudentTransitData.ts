@@ -16,10 +16,9 @@ import {
 import {
   buildDefaultBusMap,
   DEFAULT_SYSTEM_CONFIG,
-  fetchRoutesOnce,
-  fetchSystemConfigOnce,
   subscribeToBuses,
   subscribeToConnectionState,
+  subscribeToRoutes,
   subscribeToSystemConfig,
 } from '@jce/firebase';
 import {
@@ -54,29 +53,16 @@ export function useStudentTransitData(
   const notifiedLiveRef = useRef<Record<string, boolean>>({});
   const notifiedNearbyRef = useRef<Record<string, boolean>>({});
 
-  // Load cached routes & fetch fresh /routes + /system once (Spark bandwidth friendly)
+  // Load cached routes initially so cold-start feels instant before live onValue arrives
   useEffect(() => {
     let active = true;
-    (async () => {
-      try {
-        const cached = await AsyncStorage.getItem(ROUTES_CACHE_KEY);
+    AsyncStorage.getItem(ROUTES_CACHE_KEY)
+      .then((cached) => {
         if (cached && active) {
           setRoutesMap({ ...INITIAL_ROUTES, ...JSON.parse(cached) });
         }
-      } catch {
-        // Ignore cache read error
-      }
-
-      const [freshRoutes, freshSystem] = await Promise.all([
-        fetchRoutesOnce(),
-        fetchSystemConfigOnce(),
-      ]);
-
-      if (!active) return;
-      setRoutesMap(freshRoutes);
-      setSystemConfig(freshSystem);
-      AsyncStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify(freshRoutes)).catch(() => {});
-    })();
+      })
+      .catch(() => {});
 
     return () => {
       active = false;
@@ -97,9 +83,10 @@ export function useStudentTransitData(
     };
   }, []);
 
-  // Attach /buses & /system listeners only while app is in foreground to stay well within Spark 100-connection limit
+  // Attach real-time /buses, /routes & /system listeners while app is in foreground
   useEffect(() => {
     let unsubBuses: (() => void) | null = null;
+    let unsubRoutes: (() => void) | null = null;
     let unsubSystem: (() => void) | null = null;
 
     const attach = () => {
@@ -117,9 +104,17 @@ export function useStudentTransitData(
           }
         );
       }
+      if (!unsubRoutes) {
+        unsubRoutes = subscribeToRoutes((freshRoutes) => {
+          setRoutesMap(freshRoutes);
+          setLastSyncedAt(Date.now());
+          AsyncStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify(freshRoutes)).catch(() => {});
+        });
+      }
       if (!unsubSystem) {
         unsubSystem = subscribeToSystemConfig((cfg) => {
           setSystemConfig(cfg);
+          setLastSyncedAt(Date.now());
         });
       }
     };
@@ -128,6 +123,10 @@ export function useStudentTransitData(
       if (unsubBuses) {
         unsubBuses();
         unsubBuses = null;
+      }
+      if (unsubRoutes) {
+        unsubRoutes();
+        unsubRoutes = null;
       }
       if (unsubSystem) {
         unsubSystem();

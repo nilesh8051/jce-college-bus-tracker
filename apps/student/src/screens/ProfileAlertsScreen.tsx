@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Image,
+  Linking,
   ScrollView,
   StyleSheet,
   Switch,
@@ -14,8 +15,11 @@ import {
   BusTelemetry,
   FeedbackEntry,
   INITIAL_BUSES,
+  JCE_BRANCHES,
+  JCE_SEMESTERS,
   RouteDefinition,
   StudentProfile,
+  SystemConfig,
   trackAppEvent,
 } from '@jce/common-services';
 import {
@@ -33,41 +37,29 @@ import {
 } from '@jce/shared-ui';
 import { AlertPreferences } from '../hooks/useStudentTransitData';
 
-const JCE_SEMESTERS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
-
-const JCE_BRANCHES = [
-  'CSE',
-  'ISE',
-  'ECE',
-  'AIML',
-  'ME',
-  'CIVIL',
-  'MBA',
-  'MCA',
-  'OTHER',
-];
-
 interface ProfileAlertsScreenProps {
-  isGuest: boolean;
   studentProfile: StudentProfile | null;
   buses: BusTelemetry[];
   routesMap: Record<string, RouteDefinition>;
+  systemConfig: SystemConfig;
   userEmail: string | null;
   alertPrefs: AlertPreferences;
+  locationEnabled: boolean;
+  onToggleLocation: (enabled: boolean) => void;
   onUpdateAlertPrefs: (next: AlertPreferences) => void;
-  onRequestSignIn: () => void;
   onProfileSaved: (updated: Partial<StudentProfile>) => void;
 }
 
 export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
-  isGuest,
   studentProfile,
   buses,
   routesMap,
+  systemConfig,
   userEmail,
   alertPrefs,
+  locationEnabled,
+  onToggleLocation,
   onUpdateAlertPrefs,
-  onRequestSignIn,
   onProfileSaved,
 }) => {
   const [name, setName] = useState(studentProfile?.name || '');
@@ -99,7 +91,11 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
     setName(studentProfile.name || '');
     setUsn(studentProfile.usn || '');
     setPhone(studentProfile.phone || '');
-    setBranch(studentProfile.department || studentProfile.branch || 'CSE');
+    const rawBranch = studentProfile.department || studentProfile.branch || 'CSE';
+    const validBranch = (JCE_BRANCHES as readonly string[]).includes(rawBranch)
+      ? rawBranch
+      : 'CSE';
+    setBranch(validBranch);
     setSemester(studentProfile.semester || '1st');
     setPhotoUrl(studentProfile.photoUrl || '');
     setPreferredBusId(studentProfile.preferredBusId || 'BUS_01');
@@ -128,7 +124,12 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
         return;
       }
     }
-    onUpdateAlertPrefs({ ...alertPrefs, enabled: val });
+    const nextPrefs = { ...alertPrefs, enabled: val };
+    onUpdateAlertPrefs(nextPrefs);
+    if (studentProfile) {
+      updateStudentProfile(studentProfile.uid, { alertEnabled: val }).catch(() => {});
+      onProfileSaved({ alertEnabled: val });
+    }
   };
 
   const handleSaveProfile = async () => {
@@ -157,13 +158,15 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
         photoUrl: photoUrl.trim(),
         preferredBusId,
         preferredStop: preferredStop.trim(),
+        alertEnabled: alertPrefs.enabled,
+        alertRadiusMeters: alertPrefs.radiusMeters,
       };
       await updateStudentProfile(studentProfile.uid, updates);
       onProfileSaved(updates);
       onUpdateAlertPrefs({ ...alertPrefs, busId: preferredBusId });
       trackAppEvent('student', 'profile_updated', '/profile');
       setFeedbackTone('warning');
-      setFeedback('Student Transit Pass & profile details saved to Firebase.');
+      setFeedback('Student Transit Pass, Profile & Settings saved and synced to cloud.');
     } catch (err) {
       setFeedbackTone('error');
       setFeedback((err as Error).message || 'Failed to save profile.');
@@ -219,7 +222,7 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
       keyboardShouldPersistTaps="handled"
     >
       {/* SaaS Digital Student Transit Pass Hero */}
-      {!isGuest && studentProfile ? (
+      {studentProfile ? (
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
             {photoUrl.trim().startsWith('http') ? (
@@ -288,19 +291,6 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
       {/* Student Details Form Card */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>STUDENT PROFILE &amp; TRANSIT SETTINGS</Text>
-        {isGuest ? (
-          <>
-            <Text style={styles.sectionSub}>
-              You are browsing in Guest Quick Track mode. Sign in or register a
-              verified JCE student account to unlock your digital transit pass.
-            </Text>
-            <JceButton
-              title="Sign In / Register Student Account"
-              onPress={onRequestSignIn}
-              variant="primary"
-            />
-          </>
-        ) : (
           <>
             {feedback ? <ErrorBanner message={feedback} tone={feedbackTone} /> : null}
 
@@ -452,19 +442,31 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
             ) : null}
 
             <JceButton
-              title="Save Transit Profile"
+              title="Save Profile & Sync Settings"
               onPress={handleSaveProfile}
               loading={saving}
               variant="primary"
               style={{ marginTop: 4 }}
             />
           </>
-        )}
       </View>
 
-      {/* Proximity & Arrival Alerts Card */}
+      {/* Optional My Location & Smart Bus Arrival Alerts Card */}
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>SMART BUS ARRIVAL ALERTS</Text>
+        <Text style={styles.sectionTitle}>LOCATION &amp; BUS ARRIVAL ALERTS</Text>
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchLabel}>Share My Local GPS</Text>
+            <Text style={styles.sectionSub}>
+              Optional — stays on your phone only to compute bus proximity.
+            </Text>
+          </View>
+          <Switch
+            value={locationEnabled}
+            onValueChange={onToggleLocation}
+            trackColor={{ false: JCE_COLORS.borderStrong, true: JCE_COLORS.blue }}
+          />
+        </View>
         <Text style={styles.sectionSub}>
           Receive instant phone notifications when your watched bus goes LIVE
           or enters your boarding radius.
@@ -490,7 +492,13 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
             return (
               <TouchableOpacity
                 key={b.id}
-                onPress={() => onUpdateAlertPrefs({ ...alertPrefs, busId: b.id })}
+                onPress={() => {
+                  onUpdateAlertPrefs({ ...alertPrefs, busId: b.id });
+                  if (studentProfile) {
+                    updateStudentProfile(studentProfile.uid, { preferredBusId: b.id }).catch(() => {});
+                    onProfileSaved({ preferredBusId: b.id });
+                  }
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -508,9 +516,13 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
             return (
               <TouchableOpacity
                 key={r}
-                onPress={() =>
-                  onUpdateAlertPrefs({ ...alertPrefs, radiusMeters: r })
-                }
+                onPress={() => {
+                  onUpdateAlertPrefs({ ...alertPrefs, radiusMeters: r });
+                  if (studentProfile) {
+                    updateStudentProfile(studentProfile.uid, { alertRadiusMeters: r }).catch(() => {});
+                    onProfileSaved({ alertRadiusMeters: r });
+                  }
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -522,12 +534,35 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
         </View>
       </View>
 
-      {!isGuest && studentProfile ? (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>TRANSPORT FEEDBACK &amp; ISSUE REPORT</Text>
+      {/* Dynamic Feedback Form (Configured by Fleet Manager) */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>CAMPUS TRANSIT FEEDBACK</Text>
+        <Text style={styles.sectionSub}>
+          Share ratings and suggestions via the official JCE Transport Feedback Form.
+        </Text>
+        {systemConfig.feedbackFormUrl ? (
+          <JceButton
+            title="Open Feedback Form"
+            onPress={() => {
+              trackAppEvent('student', 'feedback_form_opened', '/profile');
+              Linking.openURL(systemConfig.feedbackFormUrl as string).catch(() => {});
+            }}
+            variant="primary"
+          />
+        ) : (
           <Text style={styles.sectionSub}>
-            Report route delays, pickup stop requests, or app feedback directly
-            to the JCE Transport Administrator.
+            Feedback form link is not configured yet by the Fleet Manager.
+          </Text>
+        )}
+      </View>
+
+      {/* Direct Issue / Complaint Reporting to Admin */}
+      {studentProfile ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>REPORT ISSUE / COMPLAINT</Text>
+          <Text style={styles.sectionSub}>
+            Report bus delays, missed stops, or app complaints directly to the
+            JCE Fleet Manager.
           </Text>
           {fbNotice ? <ErrorBanner message={fbNotice} tone="warning" /> : null}
           <Text style={styles.label}>CATEGORY</Text>
@@ -554,16 +589,16 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
               );
             })}
           </View>
-          <Text style={styles.label}>MESSAGE</Text>
+          <Text style={styles.label}>ISSUE DETAILS</Text>
           <TextInput
             style={[styles.input, { minHeight: 84, textAlignVertical: 'top', paddingTop: 10 }]}
             multiline
             value={fbMessage}
             onChangeText={setFbMessage}
-            placeholder="Describe your feedback or issue..."
+            placeholder="Describe the bus/route issue or complaint..."
           />
           <JceButton
-            title="Submit Feedback"
+            title="Submit Issue / Complaint"
             onPress={handleSubmitFeedback}
             loading={fbSending}
             variant="outline"
@@ -571,15 +606,44 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
         </View>
       ) : null}
 
+      {/* Contact Us (Live Fleet Manager Phone & Email) */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>CONTACT FLEET MANAGER</Text>
+        <Text style={styles.sectionSub}>
+          Need help with passes, routes, or bus timings? Reach JCE Transport Desk directly.
+        </Text>
+        {systemConfig.adminContactPhone ? (
+          <JceButton
+            title={`Call ${systemConfig.adminContactPhone}`}
+            onPress={() =>
+              Linking.openURL(`tel:${systemConfig.adminContactPhone}`).catch(() => {})
+            }
+            variant="outline"
+          />
+        ) : null}
+        {systemConfig.adminContactEmail ? (
+          <JceButton
+            title={`Email ${systemConfig.adminContactEmail}`}
+            onPress={() =>
+              Linking.openURL(`mailto:${systemConfig.adminContactEmail}`).catch(() => {})
+            }
+            variant="outline"
+          />
+        ) : null}
+        {!systemConfig.adminContactPhone && !systemConfig.adminContactEmail ? (
+          <Text style={styles.sectionSub}>
+            Contact details are managed dynamically by the Fleet Manager.
+          </Text>
+        ) : null}
+      </View>
+
       <AboutDeveloperCard appLabel="JCE Student App" />
 
-      {!isGuest ? (
-        <JceButton
-          title="Sign Out of Student App"
-          onPress={() => signOutUser()}
-          variant="danger"
-        />
-      ) : null}
+      <JceButton
+        title="Sign Out of Student App"
+        onPress={() => signOutUser()}
+        variant="danger"
+      />
     </ScrollView>
   );
 };

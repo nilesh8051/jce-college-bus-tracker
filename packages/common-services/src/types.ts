@@ -96,6 +96,8 @@ export interface StudentProfile {
   photoUrl?: string;
   preferredBusId?: BusId;
   preferredStop?: string;
+  alertEnabled?: boolean;
+  alertRadiusMeters?: number;
   role: 'student';
   active: boolean;
   approvalStatus?: ApprovalStatus;
@@ -175,6 +177,7 @@ export interface SystemConfig {
   maintenanceMode?: boolean;
   allowGuestStudentTracking?: boolean;
   announcement?: string;
+  feedbackFormUrl?: string;
   liveThresholdMs?: number;
   staleThresholdMs?: number;
   adminContactEmail?: string;

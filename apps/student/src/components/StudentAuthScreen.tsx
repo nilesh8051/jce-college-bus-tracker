@@ -1,16 +1,12 @@
 import React, { useState } from 'react';
+import { Linking, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { BusTelemetry, INITIAL_BUSES, trackAppEvent } from '@jce/common-services';
+  BusTelemetry,
+  INITIAL_BUSES,
+  JCE_BRANCHES,
+  JCE_SEMESTERS,
+  trackAppEvent,
+} from '@jce/common-services';
 import {
   formatFirebaseAuthError,
   registerStudentAccount,
@@ -26,20 +22,6 @@ import {
   JceButton,
 } from '@jce/shared-ui';
 
-const JCE_BRANCHES = [
-  'CSE',
-  'ISE',
-  'ECE',
-  'AIML',
-  'ME',
-  'CIVIL',
-  'MBA',
-  'MCA',
-  'OTHER',
-];
-
-const JCE_SEMESTERS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
-
 interface PendingRegistrationSummary {
   name: string;
   usn: string;
@@ -52,18 +34,14 @@ interface PendingRegistrationSummary {
 
 interface StudentAuthScreenProps {
   buses?: BusTelemetry[];
-  allowGuest: boolean;
   adminContactEmail?: string;
   adminContactPhone?: string;
-  onContinueAsGuest: () => void;
 }
 
 export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
   buses,
-  allowGuest,
   adminContactEmail,
   adminContactPhone,
-  onContinueAsGuest,
 }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [name, setName] = useState('');
@@ -227,11 +205,19 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
           {adminContactEmail || adminContactPhone ? (
             <View style={styles.contactBox}>
               <Text style={styles.contactTitle}>JCE Transport Administrator</Text>
-              {adminContactEmail ? (
-                <Text style={styles.contactLine}>Email: {adminContactEmail}</Text>
-              ) : null}
               {adminContactPhone ? (
-                <Text style={styles.contactLine}>Phone: {adminContactPhone}</Text>
+                <TouchableOpacity
+                  onPress={() => Linking.openURL(`tel:${adminContactPhone}`).catch(() => {})}
+                >
+                  <Text style={styles.contactLine}>📞 Call: {adminContactPhone}</Text>
+                </TouchableOpacity>
+              ) : null}
+              {adminContactEmail ? (
+                <TouchableOpacity
+                  onPress={() => Linking.openURL(`mailto:${adminContactEmail}`).catch(() => {})}
+                >
+                  <Text style={styles.contactLine}>✉️ Email: {adminContactEmail}</Text>
+                </TouchableOpacity>
               ) : null}
             </View>
           ) : null}
@@ -499,17 +485,6 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
             variant="primary"
             style={{ marginTop: 10 }}
           />
-
-          {allowGuest ? (
-            <View style={styles.guestSection}>
-              <Text style={styles.guestDivider}>OR</Text>
-              <JceButton
-                title="Continue as Guest (Quick Track)"
-                onPress={onContinueAsGuest}
-                variant="outline"
-              />
-            </View>
-          ) : null}
         </View>
 
         <Text style={styles.footerText}>

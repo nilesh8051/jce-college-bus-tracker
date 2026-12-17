@@ -2569,3 +2569,143 @@ body.full-map-active .mobile-bottom-navbar {
         scroll-behavior: auto !important;
     }
 }
+
+/* iOS & PWA Safe Areas, Install Banner & Auth/Profile Portal */
+.transit-top-header {
+    padding-top: env(safe-area-inset-top);
+}
+.mobile-bottom-navbar {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+.ios-install-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #0B152D;
+    color: #F8FAFC;
+    padding: 10px 14px;
+    font-size: 0.82rem;
+    border-bottom: 1.5px solid #F5A900;
+}
+.btn-ios-dismiss {
+    background: transparent;
+    color: #F5A900;
+    border: none;
+    font-weight: 800;
+    font-size: 1rem;
+    cursor: pointer;
+}
+.pwa-auth-shell {
+    max-width: 460px;
+    margin: 24px auto 90px;
+    padding: 0 14px;
+}
+.pwa-portal-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+}
+.pwa-auth-card {
+    background: #FFFFFF;
+    border: 1.5px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.pwa-auth-card h2, .pwa-auth-card h3 {
+    margin: 0;
+    color: #0B152D;
+    font-size: 1.05rem;
+}
+.pwa-portal-badge {
+    align-self: flex-start;
+    background: #EFF6FF;
+    color: #1E40AF;
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+.pwa-auth-tabs {
+    display: flex;
+    gap: 8px;
+}
+.pwa-auth-tab {
+    flex: 1;
+    min-height: 40px;
+    border-radius: 10px;
+    border: 1px solid #CBD5E1;
+    background: #F1F5F9;
+    font-weight: 800;
+    cursor: pointer;
+}
+.pwa-auth-tab.active {
+    background: #0B152D;
+    color: #F5A900;
+    border-color: #0B152D;
+}
+.pwa-auth-card label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: #334155;
+    text-transform: uppercase;
+}
+.pwa-auth-card input, .pwa-auth-card select, .pwa-auth-card textarea {
+    width: 100%;
+    min-height: 42px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid #CBD5E1;
+    background: #F8FAFC;
+    font-size: 0.9rem;
+    box-sizing: border-box;
+}
+.pwa-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.pwa-reg-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.pwa-btn-primary {
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: #0B152D;
+    color: #F5A900;
+    font-weight: 800;
+    border: none;
+    cursor: pointer;
+}
+.pwa-btn-outline {
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: #FFFFFF;
+    color: #0B152D;
+    font-weight: 800;
+    border: 1px solid #CBD5E1;
+    cursor: pointer;
+}
+.pwa-alert {
+    background: #FFFBEB;
+    color: #92400E;
+    border: 1px solid #FDE68A;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+.pwa-muted {
+    margin: 0;
+    font-size: 0.82rem;
+    color: #64748B;
+    line-height: 1.4;
+}

@@ -5,6 +5,28 @@ export const JCE_CAMPUS_COORDS = {
   longitude: 74.473989,
 } as const;
 
+export const JCE_BRANCHES = [
+  'CSE',
+  'ECE',
+  'EEE',
+  'AIML',
+  'ME',
+  'CIVIL',
+  'MBA',
+  'MCA',
+] as const;
+
+export const JCE_SEMESTERS = [
+  '1st',
+  '2nd',
+  '3rd',
+  '4th',
+  '5th',
+  '6th',
+  '7th',
+  '8th',
+] as const;
+
 export const DEFAULT_MAP_CENTER: [number, number] = [
   JCE_CAMPUS_COORDS.longitude,
   JCE_CAMPUS_COORDS.latitude,

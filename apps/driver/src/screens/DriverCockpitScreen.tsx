@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Linking,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,13 +12,15 @@ import {
 } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import {
+  BusTelemetry,
   DEFAULT_MAP_CENTER,
   DriverRegistrationStatus,
   formatRelativeTime,
+  INITIAL_BUSES,
   isValidCoordinate,
   JCE_CAMPUS_COORDS,
   RouteDefinition,
-  TripDirection,
+  SystemConfig,
 } from '@jce/common-services';
 import {
   DriverLookupResult,
@@ -41,7 +44,9 @@ interface DriverCockpitScreenProps {
   uid: string;
   email: string;
   lookup: DriverLookupResult;
+  buses: BusTelemetry[];
   routesMap: Record<string, RouteDefinition>;
+  systemConfig: SystemConfig;
   maintenanceMode?: boolean;
   announcement?: string;
 }
@@ -50,7 +55,9 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   uid,
   email,
   lookup,
+  buses,
   routesMap,
+  systemConfig,
   maintenanceMode = false,
   announcement = '',
 }) => {
@@ -59,6 +66,28 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
     () => getAuthorizedBusIdsForDriver(lookup.profile),
     [lookup.profile]
   );
+
+  const busDropdownOptions = useMemo(() => {
+    const livePool =
+      buses.length > 0
+        ? buses
+        : INITIAL_BUSES.map((b) => ({
+            busId: b.id,
+            name: b.name,
+            route: b.route,
+            vehicleNumber: b.vehicleNumber,
+            latitude: null,
+            longitude: null,
+            accuracy: null,
+            speed: null,
+            heading: null,
+            timestamp: null,
+            status: 'offline',
+          }));
+    const filtered = livePool.filter((b) => authorizedBusIds.includes(b.busId));
+    return filtered.length > 0 ? filtered : livePool.filter((b) => b.busId === lookup.profile?.busId);
+  }, [buses, authorizedBusIds, lookup.profile?.busId]);
+
   const routeOptions = useMemo(
     () => Object.values(routesMap).filter((r) => authorizedBusIds.includes(r.busId)),
     [routesMap, authorizedBusIds]
@@ -70,7 +99,8 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   const [selectedRoute, setSelectedRoute] = useState(
     lookup.route || (selectedBusId && routesMap[selectedBusId]?.routeName) || 'Assigned Route'
   );
-  const [tripDirection, setTripDirection] = useState<TripDirection>('to_campus');
+  const [showBusPicker, setShowBusPicker] = useState(false);
+  const [showRoutePicker, setShowRoutePicker] = useState(false);
   const [startStopName, setStartStopName] = useState('');
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [driverName, setDriverName] = useState(lookup.profile?.name || '');
@@ -98,11 +128,25 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
     }
   }, [selectedBusId, routesMap, lookup.route]);
 
-  const activeRouteDef = selectedBusId ? routesMap[selectedBusId] : undefined;
-  const stopsList = useMemo(() => {
-    const raw = activeRouteDef?.stops || [];
-    return tripDirection === 'from_campus' ? [...raw].reverse() : raw;
-  }, [activeRouteDef, tripDirection]);
+  const activeBusMeta = useMemo(
+    () =>
+      buses.find((b) => b.busId === selectedBusId) ||
+      INITIAL_BUSES.find((b) => b.id === selectedBusId),
+    [buses, selectedBusId]
+  );
+  const fixedVehicleNumber =
+    (activeBusMeta as { vehicleNumber?: string } | undefined)?.vehicleNumber ||
+    lookup.profile?.vehicleNumber ||
+    'Fixed Fleet Plate';
+
+  const activeRouteDef = useMemo(() => {
+    const bySelectedName = Object.values(routesMap).find(
+      (r) => r.routeName === selectedRoute && authorizedBusIds.includes(r.busId)
+    );
+    return bySelectedName || (selectedBusId ? routesMap[selectedBusId] : undefined);
+  }, [routesMap, selectedRoute, selectedBusId, authorizedBusIds]);
+
+  const stopsList = useMemo(() => activeRouteDef?.stops || [], [activeRouteDef]);
 
   useEffect(() => {
     if (stopsList.length > 0 && (!startStopName || !stopsList.some((s) => s.name === startStopName))) {
@@ -247,7 +291,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
         <View style={styles.bannerLeft}>
           <Text style={styles.busBadge}>
             {isRegistered && (selectedBusId || lookup.profile?.busId)
-              ? `${lookup.busName || selectedBusId} (${selectedBusId || lookup.profile?.busId})`
+              ? `${selectedBusId || lookup.profile?.busId} • ${fixedVehicleNumber}`
               : 'UNREGISTERED DRIVER'}
           </Text>
           <Text style={styles.routeText}>
@@ -267,75 +311,127 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
         <ErrorBanner message={cockpit.statusError} tone="warning" />
       ) : null}
 
-      {/* Authorized Route & Trip Configuration Before Trip */}
-      {isRegistered && routeOptions.length > 0 ? (
+      {/* Authorized Bus & Route Dropdown Selection (One-way Towards JCE College) */}
+      {isRegistered && (busDropdownOptions.length > 0 || routeOptions.length > 0) ? (
         <View style={styles.routePickerCard}>
           <Text style={styles.routePickerLabel}>
             {cockpit.isTracking
-              ? `LOCKED ROUTE: ${displayedRoute} (${tripDirection === 'to_campus' ? 'To JCE Campus' : 'From JCE Campus'})`
-              : `AUTHORIZED ROUTES (${routeOptions.length}) • ADMIN ASSIGNED`}
+              ? `ACTIVE TRIP: ${selectedBusId} • ${displayedRoute} → JCE College`
+              : 'SELECT BUS & ROUTE (TOWARDS JCE COLLEGE)'}
           </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.routeChipsRow}
-          >
-            {routeOptions.map((r) => {
-              const active = selectedBusId === r.busId;
-              return (
-                <TouchableOpacity
-                  key={r.busId}
-                  disabled={cockpit.isTracking}
-                  onPress={() => {
-                    setSelectedBusId(r.busId);
-                    setSelectedRoute(r.routeName);
-                  }}
-                  style={[
-                    styles.routeChip,
-                    active && styles.routeChipActive,
-                    cockpit.isTracking && { opacity: active ? 1 : 0.45 },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.routeChipText,
-                      active && styles.routeChipTextActive,
-                    ]}
-                  >
-                    {r.routeName} ({r.busId.replace('_', ' ')}) • {r.stops.length} stops
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
 
-          <Text style={styles.subPickerLabel}>TRIP DIRECTION</Text>
-          <View style={styles.directionRow}>
-            {(
-              [
-                { id: 'to_campus', label: 'To JCE Campus' },
-                { id: 'from_campus', label: 'From JCE Campus' },
-              ] as const
-            ).map((dir) => {
-              const active = tripDirection === dir.id;
-              return (
-                <TouchableOpacity
-                  key={dir.id}
-                  disabled={cockpit.isTracking}
-                  onPress={() => setTripDirection(dir.id)}
-                  style={[
-                    styles.routeChip,
-                    active && styles.routeChipActive,
-                    { flex: 1, alignItems: 'center' },
-                  ]}
-                >
-                  <Text style={[styles.routeChipText, active && styles.routeChipTextActive]}>
-                    {dir.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <Text style={styles.subPickerLabel}>ASSIGNED BUS (FIXED VEHICLE PLATE)</Text>
+          <TouchableOpacity
+            disabled={cockpit.isTracking}
+            onPress={() => setShowBusPicker(true)}
+            style={[styles.dropdownField, cockpit.isTracking && { opacity: 0.65 }]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.dropdownVal}>
+                {selectedBusId.replace('_', ' ')} ({selectedBusId})
+              </Text>
+              <Text style={styles.dropdownMeta}>Vehicle: {fixedVehicleNumber}</Text>
+            </View>
+            {!cockpit.isTracking ? <Text style={styles.dropdownCaret}>▼</Text> : null}
+          </TouchableOpacity>
+
+          <Text style={styles.subPickerLabel}>ROUTE (LIVE FROM FIREBASE)</Text>
+          <TouchableOpacity
+            disabled={cockpit.isTracking}
+            onPress={() => setShowRoutePicker(true)}
+            style={[styles.dropdownField, cockpit.isTracking && { opacity: 0.65 }]}
+          >
+            <Text style={[styles.dropdownVal, { flex: 1 }]}>
+              {displayedRoute} → JCE Campus
+            </Text>
+            {!cockpit.isTracking ? <Text style={styles.dropdownCaret}>▼</Text> : null}
+          </TouchableOpacity>
+
+          <Modal visible={showBusPicker} animationType="fade" transparent>
+            <View style={styles.pickerBackdrop}>
+              <View style={styles.pickerCard}>
+                <Text style={styles.pickerTitle}>Select Authorized Bus</Text>
+                <ScrollView style={{ maxHeight: 320 }}>
+                  {busDropdownOptions.map((b) => (
+                    <TouchableOpacity
+                      key={b.busId}
+                      style={[
+                        styles.pickerOption,
+                        selectedBusId === b.busId && styles.pickerOptionActive,
+                      ]}
+                      onPress={() => {
+                        setSelectedBusId(b.busId);
+                        if (routesMap[b.busId]?.routeName) {
+                          setSelectedRoute(routesMap[b.busId].routeName);
+                        } else if (b.route) {
+                          setSelectedRoute(b.route);
+                        }
+                        setShowBusPicker(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.pickerOptionTitle,
+                          selectedBusId === b.busId && styles.pickerOptionTitleActive,
+                        ]}
+                      >
+                        {b.name || b.busId} ({b.busId})
+                      </Text>
+                      <Text style={styles.pickerOptionSub}>
+                        Vehicle: {b.vehicleNumber || 'Fixed Plate'} • Route: {b.route || '--'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                <JceButton
+                  title="Close"
+                  onPress={() => setShowBusPicker(false)}
+                  variant="outline"
+                />
+              </View>
+            </View>
+          </Modal>
+
+          <Modal visible={showRoutePicker} animationType="fade" transparent>
+            <View style={styles.pickerBackdrop}>
+              <View style={styles.pickerCard}>
+                <Text style={styles.pickerTitle}>Select Authorized Route</Text>
+                <ScrollView style={{ maxHeight: 320 }}>
+                  {routeOptions.map((r) => (
+                    <TouchableOpacity
+                      key={r.busId}
+                      style={[
+                        styles.pickerOption,
+                        displayedRoute === r.routeName && styles.pickerOptionActive,
+                      ]}
+                      onPress={() => {
+                        setSelectedBusId(r.busId);
+                        setSelectedRoute(r.routeName);
+                        setShowRoutePicker(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.pickerOptionTitle,
+                          displayedRoute === r.routeName && styles.pickerOptionTitleActive,
+                        ]}
+                      >
+                        {r.routeName} → JCE College
+                      </Text>
+                      <Text style={styles.pickerOptionSub}>
+                        {r.busId} • {r.stops.length} pickup stops
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                <JceButton
+                  title="Close"
+                  onPress={() => setShowRoutePicker(false)}
+                  variant="outline"
+                />
+              </View>
+            </View>
+          </Modal>
 
           {stopsList.length > 0 ? (
             <>
@@ -468,7 +564,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
               cockpit.startTracking(
                 selectedRoute,
                 selectedBusId,
-                tripDirection,
+                'to_campus',
                 startStopName
               )
             }
@@ -685,6 +781,31 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
           )}
         </View>
       ) : null}
+
+      <View style={styles.routePickerCard}>
+        <Text style={styles.routePickerLabel}>CONTACT FLEET MANAGER</Text>
+        <Text style={{ fontSize: 12, color: JCE_COLORS.darkMuted }}>
+          Need a route update, vehicle check, or emergency dispatch support?
+        </Text>
+        {systemConfig.adminContactPhone ? (
+          <JceButton
+            title={`Call ${systemConfig.adminContactPhone}`}
+            onPress={() =>
+              Linking.openURL(`tel:${systemConfig.adminContactPhone}`).catch(() => {})
+            }
+            variant="outline"
+          />
+        ) : null}
+        {systemConfig.adminContactEmail ? (
+          <JceButton
+            title={`Email ${systemConfig.adminContactEmail}`}
+            onPress={() =>
+              Linking.openURL(`mailto:${systemConfig.adminContactEmail}`).catch(() => {})
+            }
+            variant="outline"
+          />
+        ) : null}
+      </View>
 
       <AboutDeveloperCard dark appLabel="JCE Driver App" />
     </ScrollView>
@@ -1051,5 +1172,75 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 14,
     color: JCE_COLORS.white,
+  },
+  dropdownField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    backgroundColor: JCE_COLORS.darkElevated,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  dropdownVal: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: JCE_COLORS.white,
+  },
+  dropdownMeta: {
+    fontSize: 11,
+    color: JCE_COLORS.darkMuted,
+    marginTop: 2,
+  },
+  dropdownCaret: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.goldBright,
+  },
+  pickerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(7, 14, 30, 0.8)',
+    justifyContent: 'center',
+    padding: JCE_SPACING.lg,
+  },
+  pickerCard: {
+    backgroundColor: JCE_COLORS.darkCard,
+    borderRadius: JCE_RADII.xl,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.gold,
+    padding: JCE_SPACING.lg,
+    gap: 10,
+  },
+  pickerTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  pickerOption: {
+    padding: 12,
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.darkBorder,
+    backgroundColor: JCE_COLORS.darkElevated,
+    marginBottom: 8,
+  },
+  pickerOptionActive: {
+    borderColor: JCE_COLORS.gold,
+    backgroundColor: 'rgba(245, 169, 0, 0.16)',
+  },
+  pickerOptionTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  pickerOptionTitleActive: {
+    color: JCE_COLORS.goldBright,
+  },
+  pickerOptionSub: {
+    fontSize: 11,
+    color: JCE_COLORS.darkMuted,
+    marginTop: 2,
   },
 });

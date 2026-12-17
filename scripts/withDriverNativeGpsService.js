@@ -32,6 +32,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.Granularity
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -344,6 +345,8 @@ class JceDriverGpsService : Service() {
       .setMinUpdateIntervalMillis(2500L)
       .setMaxUpdateDelayMillis(0L)
       .setMinUpdateDistanceMeters(0f)
+      .setGranularity(Granularity.GRANULARITY_FINE)
+      .setWaitForAccurateLocation(false)
       .build()
 
     val cb = object : LocationCallback() {
@@ -539,10 +542,12 @@ class JceDriverGpsService : Service() {
         .apply()
     } else {
       enqueueOfflinePoint(prefs, payload)
+      val qLen = prefs.getInt("queuedCount", 1)
       prefs.edit()
         .putLong("lastTransmitTime", fixTs)
         .putFloat("totalTripDistanceKm", nextDistKm.toFloat())
         .putString("transmissionState", "QUEUED_OFFLINE")
+        .putString("lastError", "Offline — buffered $qLen point(s)")
         .apply()
     }
 
@@ -977,9 +982,20 @@ function withDriverNativeGpsService(config) {
     const manifest = mod.modResults.manifest;
 
     manifest['uses-permission'] = manifest['uses-permission'] || [];
-    const reqPerm = 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS';
-    if (!manifest['uses-permission'].some((p) => p.$?.['android:name'] === reqPerm)) {
-      manifest['uses-permission'].push({ $: { 'android:name': reqPerm } });
+    const requiredPerms = [
+      'android.permission.ACCESS_COARSE_LOCATION',
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_BACKGROUND_LOCATION',
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_LOCATION',
+      'android.permission.WAKE_LOCK',
+      'android.permission.POST_NOTIFICATIONS',
+      'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+    ];
+    for (const perm of requiredPerms) {
+      if (!manifest['uses-permission'].some((p) => p.$?.['android:name'] === perm)) {
+        manifest['uses-permission'].push({ $: { 'android:name': perm } });
+      }
     }
 
     const app = manifest.application?.[0];

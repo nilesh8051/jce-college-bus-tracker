@@ -78,6 +78,7 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
         ) : activeTab === 'fleet' ? (
           <FleetRoutesScreen
             buses={data.buses}
+            drivers={data.drivers}
             routesMap={data.routesMap}
             onLogAction={data.logAction}
           />
