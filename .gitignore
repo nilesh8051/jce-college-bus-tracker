@@ -50,5 +50,7 @@ keystore.properties
 google-services.json
 coverage/
 dist-test/
+dist-pwa/
+.netlify/
 builds/
 apps/*/android/

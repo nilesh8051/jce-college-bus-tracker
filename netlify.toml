@@ -1,6 +1,6 @@
 [build]
-  publish = "."
-  command = "echo 'Static JCE Student PWA ready'"
+  publish = "dist-pwa"
+  command = "node scripts/build-pwa.js"
 
 [[headers]]
   for = "/manifest.json"
