@@ -150,6 +150,7 @@ class StudentMapApp {
         this.initLeafletMap();
         this.selectedBusId = 'BUS_01';
         this.renderBusList();
+        this.renderRoutesDirectory();
         this.updateSelectedBusPanel();
         this.updateStatsBar();
         this.setupEventListeners();
@@ -333,63 +334,63 @@ class StudentMapApp {
             const data = snapshot.val();
             let countWithData = 0;
 
-            console.group("📡 [STUDENT RTDB DEBUG] /buses DATA RECEIVED");
-            if (data && data.BUS_01) {
-                console.log("[STUDENT RTDB DEBUG] BUS_01 received:", data.BUS_01);
-            } else {
-                console.log("[STUDENT RTDB DEBUG] BUS_01 received: null / not present in /buses");
-            }
-            console.groupEnd();
-
             if (data) {
+                // Keep busData aligned with Firebase /buses so Admin updates/deletions sync immediately
                 Object.keys(data).forEach(busId => {
                     const update = data[busId];
-                    if (this.busData[busId] && update) {
-                        // Validate coordinates safely
-                        const isValidLat = typeof update.latitude === 'number' && !isNaN(update.latitude) && update.latitude >= -90 && update.latitude <= 90;
-                        const isValidLng = typeof update.longitude === 'number' && !isNaN(update.longitude) && update.longitude >= -180 && update.longitude <= 180;
+                    if (!update) return;
+                    const existing = this.busData[busId] || { busId, name: update.name || busId.replace('_', ' '), route: update.route || 'Assigned Route' };
+                    const isValidLat = typeof update.latitude === 'number' && !isNaN(update.latitude) && update.latitude >= -90 && update.latitude <= 90;
+                    const isValidLng = typeof update.longitude === 'number' && !isNaN(update.longitude) && update.longitude >= -180 && update.longitude <= 180;
 
-                        // Prefer dynamic route from driverUid cache or update.route, fallback to existing configured route
-                        let resolvedRoute = this.busData[busId].route;
-                        if (update.route && String(update.route).trim() !== "" && !update.route.includes("⇄")) {
-                            resolvedRoute = String(update.route).trim();
-                        } else if (update.driverUid && this.driverUidCache[update.driverUid] && this.driverUidCache[update.driverUid].route && !this.driverUidCache[update.driverUid].route.includes("⇄")) {
-                            resolvedRoute = this.driverUidCache[update.driverUid].route;
-                        }
+                    let resolvedRoute = existing.route;
+                    if (update.route && String(update.route).trim() !== "" && !update.route.includes("⇄")) {
+                        resolvedRoute = String(update.route).trim();
+                    } else if (update.driverUid && this.driverUidCache[update.driverUid] && this.driverUidCache[update.driverUid].route && !this.driverUidCache[update.driverUid].route.includes("⇄")) {
+                        resolvedRoute = this.driverUidCache[update.driverUid].route;
+                    }
 
-                        // Prefer driverName from driverUid cache or update.driverName, fallback to existing
-                        let resolvedDriverName = this.busData[busId].driverName;
-                        if (update.driverName && String(update.driverName).trim() !== "") {
-                            resolvedDriverName = String(update.driverName).trim();
-                        } else if (update.driverUid && this.driverUidCache[update.driverUid] && this.driverUidCache[update.driverUid].name) {
-                            resolvedDriverName = this.driverUidCache[update.driverUid].name;
-                        }
+                    let resolvedDriverName = existing.driverName;
+                    if (update.driverName && String(update.driverName).trim() !== "") {
+                        resolvedDriverName = String(update.driverName).trim();
+                    } else if (update.driverUid && this.driverUidCache[update.driverUid] && this.driverUidCache[update.driverUid].name) {
+                        resolvedDriverName = this.driverUidCache[update.driverUid].name;
+                    }
 
-                        this.busData[busId] = {
-                            ...this.busData[busId],
-                            ...update,
-                            route: resolvedRoute,
-                            driverName: resolvedDriverName,
-                            latitude: isValidLat ? update.latitude : null,
-                            longitude: isValidLng ? update.longitude : null,
-                            timestamp: typeof update.timestamp === 'number' ? update.timestamp : null
-                        };
+                    this.busData[busId] = {
+                        ...existing,
+                        ...update,
+                        busId,
+                        route: resolvedRoute,
+                        driverName: resolvedDriverName,
+                        latitude: isValidLat ? update.latitude : null,
+                        longitude: isValidLng ? update.longitude : null,
+                        timestamp: typeof update.timestamp === 'number' ? update.timestamp : null
+                    };
 
-                        if (update.driverUid && !this.driverUidCache[update.driverUid]) {
-                            this.fetchDriverRecord(busId, update.driverUid);
-                        }
+                    if (update.driverUid && !this.driverUidCache[update.driverUid]) {
+                        this.fetchDriverRecord(busId, update.driverUid);
+                    }
 
-                        if (isValidLat && isValidLng) {
-                            countWithData++;
-                            this.updateBusMarker(busId);
-                        }
+                    if (isValidLat && isValidLng) {
+                        countWithData++;
+                        this.updateBusMarker(busId);
                     }
                 });
+            }
+
+            const syncTimeEl = document.getElementById('pwa-last-synced');
+            if (syncTimeEl) {
+                syncTimeEl.textContent = '• Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
             }
 
             this.busesWithDataCount = countWithData;
             this.evaluateBusStatuses();
             this.renderBusList();
+            if (typeof this.renderRoutesDirectory === 'function') this.renderRoutesDirectory();
+            if (window.studentPortal && window.studentPortal.onBusesUpdate) {
+                window.studentPortal.onBusesUpdate(this.busData);
+            }
             this.updateStatsBar();
             this.updateSelectedBusPanel();
             this.updateSelectedBusProximity();
@@ -413,14 +414,15 @@ class StudentMapApp {
 
         const latLng = [bus.latitude, bus.longitude];
         const status = this.getCalculatedStatus(bus);
-        const iconHtml = this.createMarkerHtml(busId, status);
+        const heading = typeof bus.heading === 'number' && !isNaN(bus.heading) ? bus.heading : 0;
+        const iconHtml = this.createMarkerHtml(busId, status, heading);
 
         const customIcon = L.divIcon({
             className: 'custom-bus-marker',
             html: iconHtml,
-            iconSize: [66, 36],
-            iconAnchor: [33, 18],
-            popupAnchor: [0, -18]
+            iconSize: [54, 62],
+            iconAnchor: [27, 24],
+            popupAnchor: [0, -24]
         });
 
         if (!this.markers[busId]) {
@@ -443,28 +445,32 @@ class StudentMapApp {
     }
 
     /**
-     * Generate HTML for Custom Bus Pin Icon (BUS XX + Live / Offline Indicator)
+     * Generate Top-Down Yellow North-Facing Bus SVG Marker rotated cleanly along GPS heading
+     * (Matches native Android APK bus markers — zero circular surround)
      */
-    createMarkerHtml(busId, status) {
-        const busNum = busId.replace('_', ' '); // e.g. 'BUS 01'
+    createMarkerHtml(busId, status, heading = 0) {
+        const busNum = busId.replace('_', ' ');
         const isLive = status === 'live';
         const isDelayed = status === 'stale' || status === 'delayed';
-        const statusLabel = isLive ? 'Live' : (isDelayed ? 'Delayed' : 'Offline');
-        const pulseHtml = isLive ? `<div class="bus-pin-pulse"></div>` : '';
+        const borderHex = isLive ? '#10B981' : (isDelayed ? '#F59E0B' : '#64748B');
+        const bodyHex = status === 'offline' ? '#CBA55C' : '#F5A900';
+        const stripeHex = isLive ? '#1E40AF' : (isDelayed ? '#92400E' : '#475569');
+        const rot = typeof heading === 'number' && !isNaN(heading) ? heading : 0;
 
         return `
-            <div class="bus-pin-wrapper ${status}">
-                ${pulseHtml}
-                <div class="bus-pin-badge">
-                    <div class="bus-pin-header">
-                        <span class="bus-pin-icon-symbol">🚌</span>
-                        <span class="bus-pin-id">${busNum}</span>
-                    </div>
-                    <div class="bus-pin-status-row">
-                        <span class="bus-status-indicator-dot ${status}"></span>
-                        <span class="bus-status-indicator-text">${statusLabel}</span>
-                    </div>
-                </div>
+            <div class="topdown-bus-pin ${status}" style="display:flex;flex-direction:column;align-items:center;">
+                <svg width="34" height="44" viewBox="0 0 64 96" style="transform:rotate(${rot}deg);filter:drop-shadow(0 2px 4px rgba(7,14,30,0.35));" aria-hidden="true">
+                    <rect x="4" y="20" width="6" height="8" rx="2" fill="#0F172A"/>
+                    <rect x="54" y="20" width="6" height="8" rx="2" fill="#0F172A"/>
+                    <rect x="9" y="4" width="46" height="88" rx="12" fill="${borderHex}"/>
+                    <rect x="13" y="8" width="38" height="80" rx="9" fill="#FFFFFF" fill-opacity="0.9"/>
+                    <rect x="15" y="10" width="34" height="76" rx="8" fill="${bodyHex}"/>
+                    <rect x="18" y="16" width="28" height="13" rx="4" fill="#0F172A"/>
+                    <rect x="29" y="34" width="6" height="36" rx="3" fill="${stripeHex}"/>
+                    <rect x="20" y="75" width="24" height="5" rx="2" fill="#0F172A"/>
+                    <polygon points="32,7 27,13 37,13" fill="#0B152D"/>
+                </svg>
+                <span style="margin-top:2px;background:#FFFFFF;color:#0B1730;border:1px solid ${borderHex};border-radius:6px;padding:1px 5px;font-size:9px;font-weight:800;line-height:1.1;white-space:nowrap;">${busNum}</span>
             </div>
         `;
     }
@@ -550,12 +556,13 @@ class StudentMapApp {
             if (this.markers[busId]) {
                 const currentStatus = this.getCalculatedStatus(bus);
                 const marker = this.markers[busId];
+                const hdg = typeof bus.heading === 'number' && !isNaN(bus.heading) ? bus.heading : 0;
                 marker.setIcon(L.divIcon({
                     className: 'custom-bus-marker',
-                    html: this.createMarkerHtml(busId, currentStatus),
-                    iconSize: [66, 36],
-                    iconAnchor: [33, 18],
-                    popupAnchor: [0, -18]
+                    html: this.createMarkerHtml(busId, currentStatus, hdg),
+                    iconSize: [54, 62],
+                    iconAnchor: [27, 24],
+                    popupAnchor: [0, -24]
                 }));
                 marker.setPopupContent(this.createPopupHtml(bus));
             }
@@ -580,8 +587,14 @@ class StudentMapApp {
 
         const filterLower = this.filterQuery.trim().toLowerCase();
         
-        // 1. Filter buses matching query (Bus ID, Bus Name, Route Name, or any Pickup Stop)
-        let busList = window.APP_CONFIG.BUSES.filter(b => {
+        // 1. Build live fleet list from Firebase /buses (reflecting Admin edits live)
+        const allFleet = Object.keys(this.busData).map(id => ({
+            id,
+            name: this.busData[id].name || id.replace('_', ' '),
+            ...this.busData[id]
+        }));
+
+        let busList = allFleet.filter(b => {
             if (!filterLower) return true;
             const route = this.getBusRoute(b.id);
             const routeConfig = (window.APP_CONFIG && window.APP_CONFIG.ROUTES)
@@ -596,6 +609,9 @@ class StudentMapApp {
                    route.toLowerCase().includes(filterLower) ||
                    matchesStop;
         });
+
+        const dirBadge = document.getElementById('buses-directory-badge');
+        if (dirBadge) dirBadge.textContent = `${allFleet.length} BUSES`;
 
         if (busList.length === 0) {
             container.innerHTML = `<div style="text-align:center;padding:2rem 1rem;color:var(--text-muted);font-size:0.85rem;font-weight:600;">No buses match "${this.filterQuery}".</div>`;
@@ -706,10 +722,52 @@ class StudentMapApp {
         const staleEl = document.getElementById('stat-stale-count');
         const offlineEl = document.getElementById('stat-offline-count');
 
-        if (totalEl) totalEl.textContent = window.APP_CONFIG.BUS_COUNT;
+        if (totalEl) totalEl.textContent = Object.keys(this.busData).length || window.APP_CONFIG.BUS_COUNT;
         if (liveEl) liveEl.textContent = liveCount;
         if (staleEl) staleEl.textContent = staleCount;
         if (offlineEl) offlineEl.textContent = offlineCount;
+    }
+
+    /**
+     * Render live Routes Directory Tab synced directly from Firebase /routes
+     */
+    renderRoutesDirectory() {
+        const container = document.getElementById('routes-directory-list');
+        const badge = document.getElementById('routes-directory-badge');
+        if (!container) return;
+        const routesObj = (window.APP_CONFIG && window.APP_CONFIG.ROUTES) || {};
+        const list = Object.keys(routesObj).sort().map(k => ({ busId: k, ...routesObj[k] }));
+        if (badge) badge.textContent = `${list.length} ROUTES`;
+        container.innerHTML = list.map(r => {
+            const stops = Array.isArray(r.stops) ? r.stops : [];
+            const bus = this.busData[r.busId] || {};
+            const stopsPreview = stops.map(s => `${s.order}. ${s.name}`).join(' • ');
+            return `
+                <div class="bus-item-card" data-route-bus="${r.busId}">
+                    <div class="bus-card-top">
+                        <div class="bus-id-tag"><span>🗺️</span><span>${r.routeName}</span></div>
+                        <span class="bus-card-stop-count">${r.busId.replace('_', ' ')} • ${stops.length} Stops</span>
+                    </div>
+                    <div class="bus-route-name" style="font-size:0.78rem;color:var(--text-muted);font-weight:600;line-height:1.45;">
+                        ${stopsPreview || 'No stops configured'}
+                    </div>
+                    <div class="bus-card-meta">
+                        <span>Driver: ${bus.driverName || 'Assigned Driver'}</span>
+                        <span style="color:var(--jce-blue);font-weight:800;">Track on Map &rarr;</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        container.querySelectorAll('[data-route-bus]').forEach(card => {
+            card.addEventListener('click', () => {
+                const bid = card.getAttribute('data-route-bus');
+                this.selectBus(bid, true);
+                if (window.studentPortal && window.studentPortal.switchTab) {
+                    window.studentPortal.switchTab('map');
+                }
+            });
+        });
     }
 
     /**
@@ -757,12 +815,9 @@ class StudentMapApp {
             }
         }
 
-        // On mobile, smoothly scroll to map / selected bus if not in full map mode
-        if (!this.isFullScreenMap && window.innerWidth < 1024 && panMap) {
-            const mapEl = document.getElementById('map-experience-section');
-            if (mapEl) {
-                mapEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
+        // On mobile, switch to Map tab if triggered from Buses directory
+        if (panMap && window.studentPortal && window.studentPortal.switchTab) {
+            window.studentPortal.switchTab('map');
         }
     }
 
@@ -1039,46 +1094,7 @@ class StudentMapApp {
             }
         });
 
-        // 5. Mobile Bottom Navigation Items (Home, Buses, Map, Routes)
-        const navHome = document.getElementById('nav-item-home');
-        const navBuses = document.getElementById('nav-item-buses');
-        const navMap = document.getElementById('nav-item-map');
-        const navRoutes = document.getElementById('nav-item-routes');
-
-        if (navBuses) {
-            navBuses.addEventListener('click', () => {
-                if (this.isFullScreenMap) {
-                    this.toggleFullScreenMap(false);
-                }
-                const busesSection = document.getElementById('campus-buses-anchor');
-                if (busesSection) {
-                    busesSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-                if (navBuses) navBuses.classList.add('active');
-                if (navMap) navMap.classList.remove('active');
-                if (navHome) navHome.classList.remove('active');
-                if (navRoutes) navRoutes.classList.remove('active');
-            });
-        }
-
-        if (navMap) {
-            navMap.addEventListener('click', () => {
-                const mapSection = document.getElementById('map-experience-section');
-                if (mapSection) {
-                    mapSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-                this.recenterMap();
-                if (this.map) this.map.invalidateSize();
-                if (navMap) navMap.classList.add('active');
-                if (navBuses) navBuses.classList.remove('active');
-                if (navHome) navHome.classList.remove('active');
-                if (navRoutes) navRoutes.classList.remove('active');
-            });
-        }
-
-        // Note: nav-item-routes links directly to index.html#campus-routes-section
-
-
+        // 5. Tab switching (`MAP | BUSES | ROUTES | PROFILE`) is managed by js/student-pwa-portal.js
         // Keep Leaflet map sized correctly on resize / orientation change
         window.addEventListener('resize', () => {
             if (this.map) this.map.invalidateSize();
@@ -1408,6 +1424,17 @@ class StudentMapApp {
 
         distanceEl.textContent = this.formatDistance(distMeters);
         distanceEl.classList.remove('is-status-msg');
+
+        const etaEl = document.getElementById('panel-bus-eta');
+        if (etaEl) {
+            const st = this.getCalculatedStatus(bus);
+            if (st === 'live' && typeof bus.speed === 'number' && bus.speed >= 5) {
+                const mins = Math.max(1, Math.round((distMeters / 1000 / bus.speed) * 60));
+                etaEl.textContent = `~${mins} min`;
+            } else {
+                etaEl.textContent = '--';
+            }
+        }
     }
 
     /**
@@ -1460,7 +1487,11 @@ class StudentMapApp {
         const routeName = this.getBusRoute(busId);
         const driverName = this.getBusDriver(busId);
 
-        if (nameEl) nameEl.textContent = bus.name || bus.busId;
+        if (nameEl) {
+            nameEl.textContent = bus.vehicleNumber
+                ? `${bus.name || bus.busId} • ${bus.vehicleNumber}`
+                : (bus.name || bus.busId);
+        }
         if (routeEl) routeEl.textContent = routeName;
         if (statusEl) statusEl.innerHTML = this.createStatusChipHtml(calculatedStatus);
 
@@ -1503,15 +1534,33 @@ class StudentMapApp {
                     let typeClass = 'intermediate';
                     if (isFirst) typeClass = 'start';
                     else if (isLast) typeClass = 'destination';
+                    const favKey = `${busId}:${stop.name}`;
+                    const favList = JSON.parse(localStorage.getItem('jce_pwa_fav_stops') || '[]');
+                    const isFav = Array.isArray(favList) && favList.includes(favKey);
 
                     return `
-                        <li class="stops-timeline-item ${typeClass}">
-                            <span class="timeline-dot"></span>
-                            <span class="timeline-order">${stopNumber}.</span>
-                            <span class="timeline-name">${stop.name}</span>
+                        <li class="stops-timeline-item ${typeClass}" style="justify-content:space-between;">
+                            <div style="display:flex;align-items:center;gap:0.45rem;">
+                                <span class="timeline-dot"></span>
+                                <span class="timeline-order">${stopNumber}.</span>
+                                <span class="timeline-name">${stop.name}</span>
+                            </div>
+                            <button type="button" class="btn-fav-stop" data-fav-key="${favKey}" style="background:none;border:none;font-size:1rem;cursor:pointer;color:${isFav ? '#D97706' : '#94A3B8'};">${isFav ? '★' : '☆'}</button>
                         </li>
                     `;
                 }).join('');
+
+                stopsList.querySelectorAll('.btn-fav-stop').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const key = btn.getAttribute('data-fav-key');
+                        let favList = [];
+                        try { favList = JSON.parse(localStorage.getItem('jce_pwa_fav_stops') || '[]'); } catch {}
+                        if (!Array.isArray(favList)) favList = [];
+                        favList = favList.includes(key) ? favList.filter(k => k !== key) : [...favList, key];
+                        localStorage.setItem('jce_pwa_fav_stops', JSON.stringify(favList));
+                        this.updateSelectedBusPanel();
+                    });
+                });
 
                 stopsContainer.classList.remove('hidden');
             } else {

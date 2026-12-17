@@ -109,4 +109,18 @@ test('PWA HTML & JS pages preserve fixed links, Umami Cloud script, and Makannav
   assert.equal(sheetsGs.includes('sendMonthlyFleetReport'), true);
   assert.equal(sheetsGs.includes('archiveAndPruneOldTrips'), true);
   assert.equal(rootRules, fbRules);
+
+  const swJs = fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
+  const portalJs = fs.readFileSync(path.join(rootDir, 'js/student-pwa-portal.js'), 'utf8');
+  assert.equal(fs.existsSync(path.join(rootDir, 'assets/apple-touch-icon.png')), true);
+  assert.equal(fs.existsSync(path.join(rootDir, 'assets/pwa-icon-192.png')), true);
+  assert.equal(fs.existsSync(path.join(rootDir, 'assets/pwa-icon-512.png')), true);
+  assert.equal(manifest.icons[0].src, 'assets/pwa-icon-192.png');
+  assert.equal(manifest.icons[1].src, 'assets/pwa-icon-512.png');
+  assert.equal(swJs.includes('student-pwa-portal.js'), true);
+  assert.equal(portalJs.includes('beforeinstallprompt'), true);
+  assert.equal(portalJs.includes('student-maintenance-overlay'), true);
+  assert.equal(studentHtml.includes('apple-touch-icon.png'), true);
+  assert.equal(studentHtml.includes('pwa-tab-routes'), true);
 });

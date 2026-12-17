@@ -1,5 +1,6 @@
 {
-  "name": "JCE Fleet Admin Control Center",
+  "id": "./admin.html",
+  "name": "JCE Fleet Admin",
   "short_name": "JCE Admin",
   "description": "Fleet management, driver & student approvals, route configuration, and analytics for JCE Belagavi.",
   "start_url": "admin.html",
@@ -10,16 +11,16 @@
   "theme_color": "#0B152D",
   "icons": [
     {
-      "src": "assets/logo.png",
+      "src": "assets/pwa-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "assets/logo.png",
+      "src": "assets/pwa-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ]
 }

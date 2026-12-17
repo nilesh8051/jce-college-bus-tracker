@@ -18,7 +18,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="JCE Bus">
     <link rel="manifest" href="manifest.json">
-    <link rel="apple-touch-icon" href="assets/logo.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
 
     <!-- Leaflet Map CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -61,24 +61,51 @@
         <div class="network-status-strip" aria-live="polite">
             <span class="pulse-beacon live"></span>
             <span class="network-status-text">TRANSPORT NETWORK ONLINE</span>
+            <span id="pwa-last-synced" class="network-sync-time"></span>
         </div>
     </header>
 
-    <!-- Dismissible iOS Safari Add to Home Screen Banner -->
-    <div id="ios-install-banner" class="ios-install-banner hidden" role="region" aria-label="Install iOS App">
-        <span>📲 On iPhone: tap <strong>Share</strong> &rarr; <strong>Add to Home Screen</strong> to install JCE Bus Tracker.</span>
+    <!-- Dynamic Campus Announcement Banner (Synced live from Admin /system) -->
+    <div id="pwa-announcement-banner" class="pwa-announcement-banner hidden" role="status">
+        <span>📢 <span id="pwa-announcement-text"></span></span>
+    </div>
+
+    <!-- Dismissible iOS / Android Install Banner -->
+    <div id="ios-install-banner" class="ios-install-banner hidden" role="region" aria-label="Install App">
+        <img src="assets/pwa-icon-192.png" alt="JCE Bus Icon" class="install-banner-icon">
+        <div class="install-banner-copy">
+            <strong>Install JCE Bus Tracker</strong>
+            <span id="install-banner-subtitle">On iPhone: tap <strong>Share (□↑)</strong> &rarr; <strong>Add to Home Screen</strong>.</span>
+        </div>
+        <button type="button" id="btn-trigger-install" class="btn-install-now hidden">Install</button>
         <button type="button" id="btn-dismiss-ios-banner" class="btn-ios-dismiss" aria-label="Dismiss install banner">✕</button>
     </div>
 
+    <!-- Maintenance Mode Lock Screen (Synced live from Admin) -->
+    <section id="student-maintenance-overlay" class="pwa-auth-shell hidden">
+        <div class="pwa-auth-card">
+            <span class="pwa-portal-badge">SCHEDULED MAINTENANCE</span>
+            <h2>JCE Bus Tracker Under Maintenance</h2>
+            <p class="pwa-muted">Live bus tracking is temporarily paused by JCE Transport Administration. Access will resume automatically once maintenance is complete.</p>
+            <p id="maintenance-announcement" class="pwa-alert hidden"></p>
+        </div>
+    </section>
+
     <!-- Student Auth & Registration Gate (No Guest Mode) -->
     <section id="student-auth-overlay" class="pwa-auth-shell">
+        <div class="pwa-brand-hero">
+            <div class="pwa-logo-frame"><img src="assets/logo.png" alt="JCE Logo"></div>
+            <h2>JCE COLLEGE BUS TRACKER</h2>
+            <p>CONNECT &bull; TRACK &bull; ARRIVE</p>
+            <span class="pwa-portal-badge">STUDENT PORTAL</span>
+        </div>
         <div id="stu-auth-form-card" class="pwa-auth-card">
-            <span class="pwa-portal-badge">STUDENT PORTAL • LOGIN REQUIRED</span>
             <div class="pwa-auth-tabs">
                 <button type="button" id="tab-stu-signin" class="pwa-auth-tab active">Sign In</button>
                 <button type="button" id="tab-stu-register" class="pwa-auth-tab">Register</button>
             </div>
             <div id="stu-auth-error" class="pwa-alert hidden"></div>
+            <div id="stu-auth-info" class="pwa-info hidden"></div>
             <div id="stu-reg-fields" class="pwa-reg-fields hidden">
                 <label for="reg-name">Full Name *</label>
                 <input id="reg-name" type="text" placeholder="Your full name">
@@ -121,6 +148,7 @@
             <input id="stu-email" type="email" placeholder="student@jce.ac.in" autocomplete="email">
             <label for="stu-password">Password *</label>
             <input id="stu-password" type="password" placeholder="Minimum 6 characters" autocomplete="current-password">
+            <button type="button" id="btn-stu-forgot" class="pwa-link-btn">Forgot password?</button>
             <button type="button" id="btn-stu-submit-auth" class="pwa-btn-primary">SIGN IN TO TRACK BUSES</button>
         </div>
 
@@ -149,8 +177,11 @@
             <code>js/firebase-config.js</code> to connect live updates.</span>
     </div>
 
-    <!-- Main Transit Experience Layout (Mobile-first Flow: Overview -> Search -> Map -> Selected Bus -> Bus List) -->
-    <main class="transit-main-container" id="main-content">
+    <!-- Main Transit Experience Layout (4-Tab Mobile App Matching Android APK: MAP | BUSES | ROUTES | PROFILE) -->
+    <main class="transit-main-container hidden" id="main-content">
+
+        <!-- ================= TAB 1: MAP ================= -->
+        <div id="pwa-tab-map" class="pwa-tab-view">
 
         <!-- 2. LIVE CAMPUS TRANSIT SUMMARY -->
         <section class="transit-section overview-section" aria-labelledby="section-transit-overview">
@@ -310,8 +341,8 @@
                     </div>
                 </div>
 
-                <!-- 2 Passenger Information Blocks (Speed, Distance) -->
-                <div class="passenger-metrics-grid">
+                <!-- 3 Passenger Information Blocks (Speed, Distance, Safe ETA) -->
+                <div class="passenger-metrics-grid passenger-metrics-3">
                     <!-- SPEED -->
                     <div class="passenger-metric-box">
                         <strong id="panel-bus-speed" class="passenger-metric-val">0 km/h</strong>
@@ -320,8 +351,14 @@
 
                     <!-- DISTANCE -->
                     <div class="passenger-metric-box" id="panel-bus-distance-item">
-                        <strong id="panel-bus-distance" class="passenger-metric-val highlight-gold is-status-msg">Locating...</strong>
+                        <strong id="panel-bus-distance" class="passenger-metric-val highlight-gold is-status-msg">Enable GPS</strong>
                         <span class="passenger-metric-label">DISTANCE</span>
+                    </div>
+
+                    <!-- EST. ETA -->
+                    <div class="passenger-metric-box">
+                        <strong id="panel-bus-eta" class="passenger-metric-val">--</strong>
+                        <span class="passenger-metric-label">EST. ETA</span>
                     </div>
                 </div>
 
@@ -358,15 +395,17 @@
                 </div>
             </div>
         </section>
+        </div><!-- End #pwa-tab-map -->
 
-        <!-- 6. CAMPUS BUSES FLEET LIST (Live buses first, then offline buses) -->
+        <!-- ================= TAB 2: BUSES ================= -->
+        <div id="pwa-tab-buses" class="pwa-tab-view hidden">
         <section class="transit-section bus-directory-section" id="campus-buses-anchor" aria-labelledby="fleet-list-title">
             <div class="directory-header-row">
                 <div>
                     <h2 id="fleet-list-title" class="directory-title">CAMPUS BUSES</h2>
-                    <span class="directory-subtitle">10 buses in fleet &bull; Sorted by live status</span>
+                    <span id="buses-directory-subtitle" class="directory-subtitle">Live fleet directory &bull; Sorted by live status</span>
                 </div>
-                <span class="fleet-count-chip">10 ROUTES</span>
+                <span id="buses-directory-badge" class="fleet-count-chip">10 BUSES</span>
             </div>
 
             <!-- Scrollable Bus Cards List -->
@@ -374,9 +413,46 @@
                 <!-- Populated dynamically by js/student.js -->
             </div>
         </section>
+        </div><!-- End #pwa-tab-buses -->
 
-        <!-- 7. STUDENT PROFILE, TRANSIT SYNC, FEEDBACK, ISSUE & CONTACT -->
-        <section id="student-portal-section" class="transit-section pwa-portal-grid" aria-label="Student Profile & Support">
+        <!-- ================= TAB 3: ROUTES (LIVE FROM FIREBASE /routes) ================= -->
+        <div id="pwa-tab-routes" class="pwa-tab-view hidden">
+        <section class="transit-section" aria-label="Live Campus Routes">
+            <div class="directory-header-row">
+                <div>
+                    <h2 class="directory-title">CAMPUS ROUTES</h2>
+                    <span class="directory-subtitle">Synced live from JCE Fleet Manager</span>
+                </div>
+                <span id="routes-directory-badge" class="fleet-count-chip">10 ROUTES</span>
+            </div>
+            <div id="routes-directory-list" class="bus-cards-container"></div>
+        </section>
+        </div><!-- End #pwa-tab-routes -->
+
+        <!-- ================= TAB 4: PROFILE (TRANSIT PASS, SYNC, FEEDBACK, ISSUES, CONTACT) ================= -->
+        <div id="pwa-tab-profile" class="pwa-tab-view hidden">
+        <section id="student-portal-section" class="transit-section pwa-portal-stack" aria-label="Student Profile & Support">
+            <!-- Navy & Gold SaaS Digital Student Transit Pass -->
+            <div class="pwa-pass-hero">
+                <div class="pwa-pass-top">
+                    <div id="pass-avatar" class="pwa-pass-avatar">JS</div>
+                    <div style="flex:1;min-width:0;">
+                        <div class="pwa-pass-pills">
+                            <span id="pass-status-pill" class="pwa-pass-pill-live">VERIFIED PASS</span>
+                            <span id="pass-dept-pill" class="pwa-pass-pill-dept">CSE &bull; 1st Sem</span>
+                        </div>
+                        <h3 id="pass-hero-name" class="pwa-pass-name">Student</h3>
+                        <div id="pass-hero-email" class="pwa-pass-email">--</div>
+                    </div>
+                </div>
+                <div class="pwa-pass-grid">
+                    <div class="pwa-pass-cell"><span>USN / ID</span><strong id="pass-hero-usn">--</strong></div>
+                    <div class="pwa-pass-cell"><span>ASSIGNED BUS</span><strong id="pass-hero-bus" class="gold">BUS 01</strong></div>
+                    <div class="pwa-pass-cell"><span>MOBILE</span><strong id="pass-hero-phone">--</strong></div>
+                </div>
+                <div id="pass-hero-footer" class="pwa-pass-footer">Route: Campus Route</div>
+            </div>
+
             <div class="pwa-auth-card">
                 <h3>Student Profile &amp; Cloud Sync</h3>
                 <div id="prof-notice" class="pwa-alert hidden"></div>
@@ -422,12 +498,26 @@
                 </div>
                 <label for="prof-bus">Preferred Bus</label>
                 <select id="prof-bus"></select>
-                <label for="prof-stop">Preferred Boarding Stop</label>
+                <label for="prof-stop">Preferred Pickup Stop</label>
                 <select id="prof-stop"></select>
-                <div class="pwa-two-col">
-                    <button type="button" id="btn-save-profile" class="pwa-btn-primary">Save &amp; Sync Profile</button>
-                    <button type="button" id="btn-stu-signout" class="pwa-btn-outline">Sign Out</button>
+                <button type="button" id="btn-save-profile" class="pwa-btn-primary">Save Profile &amp; Sync Settings</button>
+            </div>
+
+            <div class="pwa-auth-card">
+                <h3>Location &amp; Smart Transit Settings</h3>
+                <div class="pwa-switch-row">
+                    <div>
+                        <strong>Share My Local GPS</strong>
+                        <p class="pwa-muted">Optional — stays on your device only for bus proximity &amp; ETA.</p>
+                    </div>
+                    <input type="checkbox" id="toggle-prof-gps" class="pwa-checkbox">
                 </div>
+                <label for="prof-alert-radius">Proximity Alert Radius</label>
+                <select id="prof-alert-radius">
+                    <option value="500">500 meters</option>
+                    <option value="1000">1 km</option>
+                    <option value="2000">2 km</option>
+                </select>
             </div>
 
             <div class="pwa-auth-card">
@@ -454,8 +544,27 @@
                 <p class="pwa-muted">Reach the JCE Transport Administrator directly by phone or email.</p>
                 <a id="btn-contact-call" href="#" class="pwa-btn-outline hidden" style="text-align:center;text-decoration:none;display:block;">Call Fleet Manager</a>
                 <a id="btn-contact-email" href="#" class="pwa-btn-outline hidden" style="text-align:center;text-decoration:none;display:block;">Email Fleet Manager</a>
+                <p id="contact-empty-note" class="pwa-muted">Contact details are updated live by Fleet Admin.</p>
             </div>
+
+            <div id="pwa-install-card" class="pwa-auth-card">
+                <h3>Add JCE Bus Tracker to Home Screen</h3>
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <img src="assets/pwa-icon-192.png" alt="JCE Bus App Icon" style="width:48px;height:48px;border-radius:12px;border:1px solid #CBD5E1;">
+                    <p id="profile-install-hint" class="pwa-muted">Install as a standalone app with JCE Bus Tracker logo &amp; full-screen experience.</p>
+                </div>
+                <button type="button" id="btn-profile-install" class="pwa-btn-primary hidden">Add to Home Screen</button>
+            </div>
+
+            <div class="pwa-auth-card">
+                <span class="pwa-portal-badge">ABOUT DEVELOPER</span>
+                <strong>Engineered by Nilesh Makannavar.</strong>
+                <span class="pwa-muted">Civil Engineering Student &bull; JCE Belagavi</span>
+            </div>
+
+            <button type="button" id="btn-stu-signout" class="pwa-btn-danger">Sign Out of Student App</button>
         </section>
+        </div><!-- End #pwa-tab-profile -->
 
     </main>
 
@@ -465,18 +574,19 @@
         <p class="credit-sub">Civil Engineering Student &bull; JCE Belagavi</p>
     </footer>
 
-    <!-- 8. FIXED MOBILE BOTTOM NAVIGATION BAR (HOME, BUSES, MAP, ROUTES) -->
-    <nav class="mobile-bottom-navbar" aria-label="Mobile Bottom Navigation">
-        <a href="index.html" class="bottom-nav-item" id="nav-item-home" aria-label="Home">
+    <!-- 8. FIXED 4-TAB MOBILE BOTTOM NAVIGATION BAR MATCHING ANDROID APK (MAP | BUSES | ROUTES | PROFILE) -->
+    <nav class="mobile-bottom-navbar hidden" id="pwa-bottom-nav" aria-label="Mobile Bottom Navigation">
+        <button type="button" class="bottom-nav-item active" id="nav-item-map" data-pwa-tab="map" aria-label="Live Map">
             <span class="nav-icon">
                 <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-                    <polyline points="9 22 9 12 15 12 15 22"/>
+                    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/>
+                    <line x1="9" y1="3" x2="9" y2="18"/>
+                    <line x1="15" y1="6" x2="15" y2="21"/>
                 </svg>
             </span>
-            <span class="nav-label">HOME</span>
-        </a>
-        <button type="button" class="bottom-nav-item" id="nav-item-buses" aria-label="Campus Buses">
+            <span class="nav-label">MAP</span>
+        </button>
+        <button type="button" class="bottom-nav-item" id="nav-item-buses" data-pwa-tab="buses" aria-label="Campus Buses">
             <span class="nav-icon">
                 <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="4" y="3" width="16" height="15" rx="3"/>
@@ -489,17 +599,7 @@
             </span>
             <span class="nav-label">BUSES</span>
         </button>
-        <button type="button" class="bottom-nav-item active" id="nav-item-map" aria-label="Live Map">
-            <span class="nav-icon">
-                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/>
-                    <line x1="9" y1="3" x2="9" y2="18"/>
-                    <line x1="15" y1="6" x2="15" y2="21"/>
-                </svg>
-            </span>
-            <span class="nav-label">MAP</span>
-        </button>
-        <a href="index.html#campus-routes-section" class="bottom-nav-item" id="nav-item-routes" aria-label="Campus Routes">
+        <button type="button" class="bottom-nav-item" id="nav-item-routes" data-pwa-tab="routes" aria-label="Campus Routes">
             <span class="nav-icon">
                 <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="6" cy="19" r="3"/>
@@ -508,9 +608,14 @@
                 </svg>
             </span>
             <span class="nav-label">ROUTES</span>
-        </a>
-        <button type="button" class="bottom-nav-item" id="nav-item-profile" aria-label="Student Profile">
-            <span class="nav-icon">👤</span>
+        </button>
+        <button type="button" class="bottom-nav-item" id="nav-item-profile" data-pwa-tab="profile" aria-label="Student Profile">
+            <span class="nav-icon">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                </svg>
+            </span>
             <span class="nav-label">PROFILE</span>
         </button>
     </nav>
@@ -525,9 +630,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20261217_1"></script>
-    <script src="js/student.js?v=20261217_1"></script>
-    <script src="js/student-pwa-portal.js?v=20261217_1"></script>
+    <script src="js/firebase-config.js?v=20261217_2"></script>
+    <script src="js/student.js?v=20261217_2"></script>
+    <script src="js/student-pwa-portal.js?v=20261217_2"></script>
 </body>
 
 </html>
