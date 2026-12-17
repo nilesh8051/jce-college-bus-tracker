@@ -14,6 +14,9 @@ class StudentMapApp {
         this.filterQuery = "";
         this.decayIntervalId = null;
         this.selectedBusId = 'BUS_01';
+        this.followBus = true;
+        this.busesSearchQuery = "";
+        this.routesSearchQuery = "";
         this.isFullScreenMap = false;
 
         // Student's Local GPS Location State (100% Client-Side Only — Never sent to Firebase)
@@ -260,6 +263,19 @@ class StudentMapApp {
 
         // Layer group for verified route stops
         this.routeStopsGroup = L.layerGroup().addTo(this.map);
+
+        // Pause bus auto-follow when user pans the map manually
+        this.map.on('dragstart', () => {
+            this.setFollowBus(false);
+        });
+    }
+
+    setFollowBus(enabled) {
+        this.followBus = Boolean(enabled);
+        const btn = document.getElementById('btn-follow-bus');
+        const label = document.getElementById('follow-bus-label');
+        if (btn) btn.classList.toggle('active', this.followBus);
+        if (label) label.textContent = this.followBus ? 'Following' : 'Follow Bus';
     }
 
     /**
@@ -440,6 +456,9 @@ class StudentMapApp {
             marker.setLatLng(latLng);
             marker.setIcon(customIcon);
             marker.setPopupContent(this.createPopupHtml(bus));
+            if (this.followBus && busId === this.selectedBusId && this.map) {
+                this.map.panTo(latLng, { animate: true, duration: 0.9 });
+            }
             console.log(`[STUDENT] ${busId} marker updated to [${bus.latitude}, ${bus.longitude}]`);
         }
     }
@@ -585,7 +604,7 @@ class StudentMapApp {
         const container = document.getElementById('bus-list-container');
         if (!container) return;
 
-        const filterLower = this.filterQuery.trim().toLowerCase();
+        const filterLower = (this.busesSearchQuery || this.filterQuery || "").trim().toLowerCase();
         
         // 1. Build live fleet list from Firebase /buses (reflecting Admin edits live)
         const allFleet = Object.keys(this.busData).map(id => ({
@@ -593,6 +612,8 @@ class StudentMapApp {
             name: this.busData[id].name || id.replace('_', ' '),
             ...this.busData[id]
         }));
+
+        this.renderMapQuickMatches(allFleet);
 
         let busList = allFleet.filter(b => {
             if (!filterLower) return true;
@@ -736,8 +757,23 @@ class StudentMapApp {
         const badge = document.getElementById('routes-directory-badge');
         if (!container) return;
         const routesObj = (window.APP_CONFIG && window.APP_CONFIG.ROUTES) || {};
-        const list = Object.keys(routesObj).sort().map(k => ({ busId: k, ...routesObj[k] }));
-        if (badge) badge.textContent = `${list.length} ROUTES`;
+        const q = (this.routesSearchQuery || '').trim().toLowerCase();
+        const allList = Object.keys(routesObj).sort().map(k => ({ busId: k, ...routesObj[k] }));
+        const list = q
+            ? allList.filter(r => {
+                const stops = Array.isArray(r.stops) ? r.stops : [];
+                return (
+                    r.busId.toLowerCase().includes(q) ||
+                    (r.routeName || '').toLowerCase().includes(q) ||
+                    stops.some(s => (s.name || '').toLowerCase().includes(q))
+                );
+            })
+            : allList;
+        if (badge) badge.textContent = `${allList.length} ROUTES`;
+        if (list.length === 0) {
+            container.innerHTML = `<div style="text-align:center;padding:2rem 1rem;color:var(--text-muted);font-size:0.85rem;font-weight:600;">No routes match "${this.routesSearchQuery}".</div>`;
+            return;
+        }
         container.innerHTML = list.map(r => {
             const stops = Array.isArray(r.stops) ? r.stops : [];
             const bus = this.busData[r.busId] || {};
@@ -766,6 +802,43 @@ class StudentMapApp {
                 if (window.studentPortal && window.studentPortal.switchTab) {
                     window.studentPortal.switchTab('map');
                 }
+            });
+        });
+    }
+
+    renderMapQuickMatches(allFleet) {
+        const container = document.getElementById('map-quick-matches');
+        if (!container) return;
+        const q = (this.filterQuery || '').trim().toLowerCase();
+        if (!q) {
+            container.classList.add('hidden');
+            container.innerHTML = '';
+            return;
+        }
+        const matches = allFleet.filter(b => {
+            const route = this.getBusRoute(b.id);
+            const routeConfig = (window.APP_CONFIG && window.APP_CONFIG.ROUTES)
+                ? (window.APP_CONFIG.ROUTES[b.id] || (route && window.APP_CONFIG.ROUTES[route]))
+                : null;
+            const matchesStop = routeConfig && Array.isArray(routeConfig.stops)
+                ? routeConfig.stops.some(s => s.name && s.name.toLowerCase().includes(q))
+                : false;
+            return b.id.toLowerCase().includes(q) || b.name.toLowerCase().includes(q) || route.toLowerCase().includes(q) || matchesStop;
+        });
+        if (matches.length === 0) {
+            container.classList.add('hidden');
+            container.innerHTML = '';
+            return;
+        }
+        container.classList.remove('hidden');
+        container.innerHTML = matches.map(b => `
+            <button type="button" class="pwa-quick-chip ${b.id === this.selectedBusId ? 'active' : ''}" data-quick-bus="${b.id}">
+                ${b.name} • ${this.getBusRoute(b.id)}
+            </button>
+        `).join('');
+        container.querySelectorAll('[data-quick-bus]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.selectBus(btn.getAttribute('data-quick-bus'), true);
             });
         });
     }
@@ -801,6 +874,7 @@ class StudentMapApp {
      */
     selectBus(busId, panMap = true) {
         this.selectedBusId = busId;
+        this.setFollowBus(true);
         this.renderBusList();
         this.updateSelectedBusPanel();
         this.updateSelectedBusProximity();
@@ -1007,6 +1081,53 @@ class StudentMapApp {
         if (myLocationBtn) {
             myLocationBtn.addEventListener('click', () => {
                 this.requestStudentLocation(true);
+            });
+        }
+
+        const followBusBtn = document.getElementById('btn-follow-bus');
+        if (followBusBtn) {
+            followBusBtn.addEventListener('click', () => {
+                const next = !this.followBus;
+                this.setFollowBus(next);
+                if (next) {
+                    this.selectBus(this.selectedBusId, true);
+                }
+            });
+        }
+
+        const busesSearchInput = document.getElementById('buses-tab-search');
+        const busesClearBtn = document.getElementById('btn-clear-buses-search');
+        if (busesSearchInput) {
+            busesSearchInput.addEventListener('input', (e) => {
+                this.busesSearchQuery = e.target.value;
+                if (busesClearBtn) busesClearBtn.classList.toggle('hidden', this.busesSearchQuery.length === 0);
+                this.renderBusList();
+            });
+        }
+        if (busesClearBtn) {
+            busesClearBtn.addEventListener('click', () => {
+                if (busesSearchInput) busesSearchInput.value = '';
+                this.busesSearchQuery = '';
+                busesClearBtn.classList.add('hidden');
+                this.renderBusList();
+            });
+        }
+
+        const routesSearchInput = document.getElementById('routes-tab-search');
+        const routesClearBtn = document.getElementById('btn-clear-routes-search');
+        if (routesSearchInput) {
+            routesSearchInput.addEventListener('input', (e) => {
+                this.routesSearchQuery = e.target.value;
+                if (routesClearBtn) routesClearBtn.classList.toggle('hidden', this.routesSearchQuery.length === 0);
+                this.renderRoutesDirectory();
+            });
+        }
+        if (routesClearBtn) {
+            routesClearBtn.addEventListener('click', () => {
+                if (routesSearchInput) routesSearchInput.value = '';
+                this.routesSearchQuery = '';
+                routesClearBtn.classList.add('hidden');
+                this.renderRoutesDirectory();
             });
         }
 
@@ -1392,9 +1513,9 @@ class StudentMapApp {
             return;
         }
 
-        // 2. Check if student location is not yet available
+        // 2. Check if student location is not yet available (GPS is optional)
         if (!this.studentLocation) {
-            distanceEl.textContent = 'Locating...';
+            distanceEl.textContent = this.isLocating ? 'Locating...' : 'Enable GPS';
             distanceEl.classList.add('is-status-msg');
             return;
         }
@@ -1559,6 +1680,9 @@ class StudentMapApp {
                         favList = favList.includes(key) ? favList.filter(k => k !== key) : [...favList, key];
                         localStorage.setItem('jce_pwa_fav_stops', JSON.stringify(favList));
                         this.updateSelectedBusPanel();
+                        if (window.studentPortal && typeof window.studentPortal.renderFavouriteStops === 'function') {
+                            window.studentPortal.renderFavouriteStops();
+                        }
                     });
                 });
 

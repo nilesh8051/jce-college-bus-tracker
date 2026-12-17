@@ -99,8 +99,7 @@
                 <ul class="nav-menu">
                     <li><a href="index.html" class="nav-menu-link active">Home</a></li>
                     <li><a href="student.html" class="nav-menu-link">Track Bus</a></li>
-                    <li><a href="driver.html" class="nav-menu-link">Driver Portal</a></li>
-                    <li><a href="#campus-routes-section" class="nav-menu-link">Fleet Routes</a></li>
+                    <li><a href="#campus-routes-section" class="nav-menu-link">Campus Routes</a></li>
                 </ul>
                 <div class="live-network-indicator" title="Transportation network active">
                     <span class="pulse-beacon"><span class="pulse-core"></span><span class="pulse-ring"></span></span>
@@ -135,20 +134,6 @@
                 </span>
                 <span>Track Buses</span>
             </a>
-            <a href="driver.html" class="mobile-nav-link">
-                <span class="drawer-icon-box drawer-icon-gold">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="4" y="3" width="16" height="15" rx="3" />
-                        <path d="M4 11h16" />
-                        <path d="M8 7h.01" />
-                        <path d="M16 7h.01" />
-                        <path d="M6 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
-                        <path d="M15 18v2a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-2" />
-                    </svg>
-                </span>
-                <span>Driver Portal</span>
-            </a>
             <a href="#campus-routes-section" class="mobile-nav-link">
                 <span class="drawer-icon-box drawer-icon-purple">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
@@ -158,7 +143,7 @@
                         <circle cx="18" cy="5" r="3" />
                     </svg>
                 </span>
-                <span>Fleet Routes</span>
+                <span>Campus Routes</span>
             </a>
         </div>
     </header>
@@ -207,16 +192,17 @@
                         </svg>
                     </span>
                 </a>
-                <a href="driver.html" class="hero-btn-secondary">
+                <a href="#campus-routes-section" class="hero-btn-secondary">
                     <span class="btn-icon-wrap secondary-icon">
                         <svg class="btn-svg-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
                             stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
                             aria-hidden="true">
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                            <circle cx="12" cy="11" r="3"></circle>
+                            <circle cx="6" cy="19" r="3"></circle>
+                            <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path>
+                            <circle cx="18" cy="5" r="3"></circle>
                         </svg>
                     </span>
-                    <span class="btn-label">DRIVER LOGIN</span>
+                    <span class="btn-label">CAMPUS ROUTES</span>
                     <span class="btn-arrow-icon secondary-arrow">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -227,10 +213,10 @@
                 </a>
             </div>
 
-            <!-- Two Large Portal Action Cards -->
+            <!-- Student Portal & Campus Routes Cards -->
             <div class="portal-grid">
 
-                <!-- Student View Card -->
+                <!-- Student App PWA Card -->
                 <a href="student.html" class="portal-card student-card">
                     <div class="portal-card-top-accent"></div>
                     <div class="portal-card-header">
@@ -243,40 +229,35 @@
                                 <line x1="15" y1="6" x2="15" y2="21"></line>
                             </svg>
                         </div>
-                        <span class="portal-badge badge-blue">STUDENT TRANSIT &bull; NO LOGIN</span>
+                        <span class="portal-badge badge-blue">STUDENT APP &bull; IOS &amp; WEB</span>
                     </div>
-                    <h3>STUDENT LIVE MAP</h3>
-                    <p>Open the interactive live map. Follow vehicle movement, check current speeds, review route stops,
-                        and confirm arrival times without logging in.</p>
+                    <h3>STUDENT BUS TRACKER</h3>
+                    <p>Sign in with your approved JCE student account to track all 10 buses live, view stops, save favourite stops, and access your digital transit pass.</p>
                     <div class="portal-btn">
-                        <span>Open Live Tracking Map</span>
+                        <span>Open Student App</span>
                         <span class="portal-arrow">➔</span>
                     </div>
                 </a>
 
-                <!-- Driver View Card -->
-                <a href="driver.html" class="portal-card driver-card">
+                <!-- Campus Routes Card -->
+                <a href="#campus-routes-section" class="portal-card driver-card">
                     <div class="portal-card-top-accent"></div>
                     <div class="portal-card-header">
                         <div class="portal-icon-wrapper driver-icon-box">
                             <svg class="portal-svg-icon" viewBox="0 0 24 24" width="28" height="28" fill="none"
                                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
                                 aria-hidden="true">
-                                <circle cx="12" cy="12" r="10"></circle>
-                                <circle cx="12" cy="12" r="3"></circle>
-                                <path d="M12 2v7"></path>
-                                <path d="M12 15v7"></path>
-                                <path d="M2 12h7"></path>
-                                <path d="M15 12h7"></path>
+                                <circle cx="6" cy="19" r="3"></circle>
+                                <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path>
+                                <circle cx="18" cy="5" r="3"></circle>
                             </svg>
                         </div>
-                        <span class="portal-badge badge-gold">AUTHORIZED CREW ACCESS</span>
+                        <span class="portal-badge badge-gold">LIVE FLEET DIRECTORY</span>
                     </div>
-                    <h3>DRIVER CENTER</h3>
-                    <p>Secure driver login and mobile cockpit. Transmit accurate GPS telemetry for your authorized bus
-                        route with one-touch trip controls.</p>
+                    <h3>CAMPUS BUS ROUTES</h3>
+                    <p>Browse live Belagavi campus routes synced directly from the JCE Fleet Manager, including bus status and stop coverage.</p>
                     <div class="portal-btn">
-                        <span>Driver Sign In &amp; Cockpit</span>
+                        <span>View Live Routes</span>
                         <span class="portal-arrow">➔</span>
                     </div>
                 </a>
@@ -918,9 +899,7 @@
 
                 <div class="footer-nav-links">
                     <a href="index.html">Home</a>
-                    <a href="student.html">Track Bus</a>
-                    <a href="driver.html">Driver Center</a>
-                    <a href="admin.html">Admin Portal</a>
+                    <a href="student.html">Student App</a>
                     <a href="#campus-routes-section">Campus Routes</a>
                 </div>
             </div>

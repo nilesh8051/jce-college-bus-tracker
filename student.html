@@ -10,7 +10,7 @@
 
     <!-- Base & Student Stylesheets -->
     <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/student.css">
+    <link rel="stylesheet" href="css/student.css?v=20261217_3">
 
     <!-- PWA & iOS Standalone Configuration -->
     <meta name="theme-color" content="#0B152D">
@@ -34,26 +34,31 @@
 
 <body class="student-app-layout">
 
-    <!-- 1. HEADER -->
+    <!-- Branded Splash Overlay matching Android APK -->
+    <div id="pwa-splash-overlay" class="pwa-splash-overlay" aria-hidden="true">
+        <div class="pwa-splash-card">
+            <img src="assets/jce-bus-tracker-logo.png" alt="JCE College Bus Tracker" class="pwa-splash-logo">
+            <h2 class="pwa-splash-title">JCE COLLEGE BUS TRACKER</h2>
+            <p class="pwa-splash-tagline">CONNECT &bull; TRACK &bull; ARRIVE</p>
+            <span class="pwa-splash-sub">Official Campus Transit &bull; Belagavi</span>
+        </div>
+    </div>
+
+    <!-- 1. HEADER (Matches Native Student BrandHeader) -->
     <header class="transit-top-header" role="banner">
         <div class="transit-header-inner">
             <!-- Left: JCE Logo + Branding -->
-            <a href="index.html" class="transit-brand" aria-label="JCE Live Campus Transit Home">
+            <div class="transit-brand" aria-label="JCE Live Campus Transit">
                 <img src="assets/logo.png" alt="JCE College Logo" class="transit-logo">
                 <div class="transit-brand-info">
                     <h1 class="transit-title">JCE COLLEGE BUS TRACKER</h1>
                     <span class="transit-tagline">CONNECT &bull; TRACK &bull; ARRIVE</span>
                 </div>
-            </a>
+            </div>
 
-            <!-- Right: Desktop Navigation -->
+            <!-- Right: Student App Badge -->
             <div class="transit-header-actions">
-                <nav class="desktop-header-nav" aria-label="Main Navigation">
-                    <a href="index.html" class="header-nav-link">Home</a>
-                    <a href="index.html#campus-routes-section" class="header-nav-link">Routes</a>
-                    <a href="driver.html" class="header-nav-link driver-link">Driver Portal</a>
-                    <a href="admin.html" class="header-nav-link">Admin Portal</a>
-                </nav>
+                <span class="header-student-pill">STUDENT APP</span>
             </div>
         </div>
 
@@ -113,41 +118,41 @@
                 <input id="reg-usn" type="text" placeholder="e.g. 2JI23CS045">
                 <label for="reg-phone">Mobile Number *</label>
                 <input id="reg-phone" type="tel" placeholder="10-digit mobile number">
-                <div class="pwa-two-col">
-                    <div>
-                        <label for="reg-branch">Branch *</label>
-                        <select id="reg-branch">
-                            <option value="CSE">CSE</option>
-                            <option value="ECE">ECE</option>
-                            <option value="EEE">EEE</option>
-                            <option value="AIML">AIML</option>
-                            <option value="ME">ME</option>
-                            <option value="CIVIL">CIVIL</option>
-                            <option value="MBA">MBA</option>
-                            <option value="MCA">MCA</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="reg-sem">Semester *</label>
-                        <select id="reg-sem">
-                            <option value="1st">1st</option>
-                            <option value="2nd">2nd</option>
-                            <option value="3rd">3rd</option>
-                            <option value="4th">4th</option>
-                            <option value="5th">5th</option>
-                            <option value="6th">6th</option>
-                            <option value="7th">7th</option>
-                            <option value="8th">8th</option>
-                        </select>
-                    </div>
-                </div>
-                <label for="reg-bus">Preferred Bus / Route *</label>
-                <select id="reg-bus"></select>
+                <label>Branch *</label>
+                <div id="reg-branch-chips" class="pwa-chip-row" data-select-id="reg-branch"></div>
+                <select id="reg-branch" class="hidden">
+                    <option value="CSE">CSE</option>
+                    <option value="ECE">ECE</option>
+                    <option value="EEE">EEE</option>
+                    <option value="AIML">AIML</option>
+                    <option value="ME">ME</option>
+                    <option value="CIVIL">CIVIL</option>
+                    <option value="MBA">MBA</option>
+                    <option value="MCA">MCA</option>
+                </select>
+                <label>Semester *</label>
+                <div id="reg-sem-chips" class="pwa-chip-row" data-select-id="reg-sem"></div>
+                <select id="reg-sem" class="hidden">
+                    <option value="1st">1st</option>
+                    <option value="2nd">2nd</option>
+                    <option value="3rd">3rd</option>
+                    <option value="4th">4th</option>
+                    <option value="5th">5th</option>
+                    <option value="6th">6th</option>
+                    <option value="7th">7th</option>
+                    <option value="8th">8th</option>
+                </select>
+                <label>Preferred Bus / Route *</label>
+                <div id="reg-bus-chips" class="pwa-chip-row" data-select-id="reg-bus"></div>
+                <select id="reg-bus" class="hidden"></select>
             </div>
             <label for="stu-email">College Email *</label>
-            <input id="stu-email" type="email" placeholder="student@jce.ac.in" autocomplete="email">
+            <input id="stu-email" type="email" placeholder="student@jce.ac.in" autocomplete="email" autocapitalize="none">
             <label for="stu-password">Password *</label>
-            <input id="stu-password" type="password" placeholder="Minimum 6 characters" autocomplete="current-password">
+            <div class="pwa-password-wrap">
+                <input id="stu-password" type="password" placeholder="Minimum 6 characters" autocomplete="current-password">
+                <button type="button" id="btn-toggle-password" class="pwa-eye-btn" aria-label="Show or hide password">Show</button>
+            </div>
             <button type="button" id="btn-stu-forgot" class="pwa-link-btn">Forgot password?</button>
             <button type="button" id="btn-stu-submit-auth" class="pwa-btn-primary">SIGN IN TO TRACK BUSES</button>
         </div>
@@ -155,10 +160,10 @@
         <div id="stu-pending-box" class="pwa-auth-card hidden">
             <span class="pwa-portal-badge">STATUS: PENDING APPROVAL</span>
             <h2>Registration Submitted Successfully!</h2>
-            <p id="stu-pending-summary" class="pwa-muted"></p>
-            <p class="pwa-muted">Your registration is awaiting verification from the JCE Fleet Administrator. You can sign in once approved.</p>
+            <p class="pwa-muted">Your registration has been received and is awaiting approval from the JCE Transport Administrator. You will be able to access the live map once verified.</p>
+            <div id="stu-pending-summary" class="pwa-summary-card"></div>
             <p id="stu-pending-contact" class="pwa-muted"></p>
-            <button type="button" id="btn-stu-back-login" class="pwa-btn-primary">Go to Sign In</button>
+            <button type="button" id="btn-stu-back-login" class="pwa-btn-primary">Back to Sign In</button>
         </div>
     </section>
 
@@ -167,6 +172,8 @@
             <span class="pwa-portal-badge">ACCESS RESTRICTED</span>
             <h2 id="stu-lock-title">Pending Admin Approval</h2>
             <p id="stu-lock-msg" class="pwa-muted"></p>
+            <p id="stu-lock-contact" class="pwa-muted"></p>
+            <button type="button" id="btn-lock-refresh" class="pwa-btn-primary">Check Approval Status</button>
             <button type="button" id="btn-lock-signout" class="pwa-btn-outline">Sign Out</button>
         </div>
     </section>
@@ -240,7 +247,7 @@
             </div>
         </section>
 
-        <!-- 3. SEARCH (Directly below summary) -->
+        <!-- 3. SEARCH + QUICK MATCHES (Directly below summary) -->
         <section class="transit-section search-section" aria-label="Bus Search and Filter">
             <div class="transit-search-bar">
                 <span class="search-leading-icon" aria-hidden="true">🔎</span>
@@ -250,6 +257,7 @@
                 <button type="button" id="btn-clear-search" class="btn-clear-search hidden"
                     aria-label="Clear search text">✕</button>
             </div>
+            <div id="map-quick-matches" class="pwa-quick-matches hidden"></div>
         </section>
 
         <!-- Location Toast Notification -->
@@ -298,8 +306,16 @@
                         <span class="btn-action-label">Full Map</span>
                     </button>
 
-                    <!-- Lower Right Controls Group (Optional Location Toggle) -->
+                    <!-- Lower Right Controls Group (Follow Bus, Campus Hub, Optional GPS) -->
                     <div class="map-lower-right-group">
+                        <button type="button" id="btn-follow-bus" class="btn-my-location-pill active"
+                            title="Follow selected bus smoothly" aria-label="Toggle follow bus">
+                            <span class="btn-action-label" id="follow-bus-label">Following</span>
+                        </button>
+                        <button type="button" id="btn-campus-fleet" class="btn-my-location-pill"
+                            title="Center on JCE Campus" aria-label="Center on JCE Campus">
+                            <span class="btn-action-label">Campus</span>
+                        </button>
                         <!-- Branded Dark Navy My Location Button -->
                         <button type="button" id="btn-my-location" class="btn-my-location-pill"
                             title="Optional: Enable my local GPS" aria-label="Enable my location">
@@ -408,6 +424,15 @@
                 <span id="buses-directory-badge" class="fleet-count-chip">10 BUSES</span>
             </div>
 
+            <div class="transit-search-bar" style="margin-bottom:0.85rem;">
+                <span class="search-leading-icon" aria-hidden="true">🔎</span>
+                <input type="text" id="buses-tab-search" class="search-input-field"
+                    placeholder="Search bus number, route, driver or stop..." autocomplete="off"
+                    aria-label="Search buses">
+                <button type="button" id="btn-clear-buses-search" class="btn-clear-search hidden"
+                    aria-label="Clear buses search">✕</button>
+            </div>
+
             <!-- Scrollable Bus Cards List -->
             <div id="bus-list-container" class="bus-cards-container" role="list">
                 <!-- Populated dynamically by js/student.js -->
@@ -425,6 +450,16 @@
                 </div>
                 <span id="routes-directory-badge" class="fleet-count-chip">10 ROUTES</span>
             </div>
+
+            <div class="transit-search-bar" style="margin-bottom:0.85rem;">
+                <span class="search-leading-icon" aria-hidden="true">🔎</span>
+                <input type="text" id="routes-tab-search" class="search-input-field"
+                    placeholder="Search route name, bus or stop..." autocomplete="off"
+                    aria-label="Search routes">
+                <button type="button" id="btn-clear-routes-search" class="btn-clear-search hidden"
+                    aria-label="Clear routes search">✕</button>
+            </div>
+
             <div id="routes-directory-list" class="bus-cards-container"></div>
         </section>
         </div><!-- End #pwa-tab-routes -->
@@ -458,53 +493,60 @@
                 <div id="prof-notice" class="pwa-alert hidden"></div>
                 <label for="prof-name">Full Name</label>
                 <input id="prof-name" type="text" placeholder="Your full name">
-                <div class="pwa-two-col">
-                    <div>
-                        <label for="prof-usn">USN (Locked)</label>
-                        <input id="prof-usn" type="text" readonly>
+                    <div class="pwa-two-col">
+                        <div>
+                            <label for="prof-usn">USN (Locked)</label>
+                            <input id="prof-usn" type="text" readonly>
+                        </div>
+                        <div>
+                            <label for="prof-phone">Mobile Number</label>
+                            <input id="prof-phone" type="tel" placeholder="10-digit phone">
+                        </div>
                     </div>
-                    <div>
-                        <label for="prof-phone">Mobile Number</label>
-                        <input id="prof-phone" type="tel" placeholder="10-digit phone">
-                    </div>
-                </div>
-                <div class="pwa-two-col">
-                    <div>
-                        <label for="prof-branch">Branch</label>
-                        <select id="prof-branch">
-                            <option value="CSE">CSE</option>
-                            <option value="ECE">ECE</option>
-                            <option value="EEE">EEE</option>
-                            <option value="AIML">AIML</option>
-                            <option value="ME">ME</option>
-                            <option value="CIVIL">CIVIL</option>
-                            <option value="MBA">MBA</option>
-                            <option value="MCA">MCA</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="prof-sem">Semester</label>
-                        <select id="prof-sem">
-                            <option value="1st">1st</option>
-                            <option value="2nd">2nd</option>
-                            <option value="3rd">3rd</option>
-                            <option value="4th">4th</option>
-                            <option value="5th">5th</option>
-                            <option value="6th">6th</option>
-                            <option value="7th">7th</option>
-                            <option value="8th">8th</option>
-                        </select>
-                    </div>
-                </div>
-                <label for="prof-bus">Preferred Bus</label>
-                <select id="prof-bus"></select>
-                <label for="prof-stop">Preferred Pickup Stop</label>
-                <select id="prof-stop"></select>
+                    <label for="prof-photo">Profile Photo URL (Optional)</label>
+                    <input id="prof-photo" type="url" placeholder="https://example.com/photo.jpg" autocapitalize="none">
+                    <label>Branch</label>
+                    <div id="prof-branch-chips" class="pwa-chip-row" data-select-id="prof-branch"></div>
+                    <select id="prof-branch" class="hidden">
+                        <option value="CSE">CSE</option>
+                        <option value="ECE">ECE</option>
+                        <option value="EEE">EEE</option>
+                        <option value="AIML">AIML</option>
+                        <option value="ME">ME</option>
+                        <option value="CIVIL">CIVIL</option>
+                        <option value="MBA">MBA</option>
+                        <option value="MCA">MCA</option>
+                    </select>
+                    <label>Semester</label>
+                    <div id="prof-sem-chips" class="pwa-chip-row" data-select-id="prof-sem"></div>
+                    <select id="prof-sem" class="hidden">
+                        <option value="1st">1st</option>
+                        <option value="2nd">2nd</option>
+                        <option value="3rd">3rd</option>
+                        <option value="4th">4th</option>
+                        <option value="5th">5th</option>
+                        <option value="6th">6th</option>
+                        <option value="7th">7th</option>
+                        <option value="8th">8th</option>
+                    </select>
+                    <label>Preferred Bus</label>
+                    <div id="prof-bus-chips" class="pwa-chip-row" data-select-id="prof-bus"></div>
+                    <select id="prof-bus" class="hidden"></select>
+                    <label>Preferred Pickup Stop</label>
+                    <div id="prof-stop-chips" class="pwa-chip-row" data-select-id="prof-stop"></div>
+                    <select id="prof-stop" class="hidden"></select>
                 <button type="button" id="btn-save-profile" class="pwa-btn-primary">Save Profile &amp; Sync Settings</button>
             </div>
 
             <div class="pwa-auth-card">
-                <h3>Location &amp; Smart Transit Settings</h3>
+                <h3>Location &amp; Smart Arrival Alerts</h3>
+                <div class="pwa-switch-row">
+                    <div>
+                        <strong>Smart Bus Arrival Alerts</strong>
+                        <p class="pwa-muted">Notify when your preferred bus goes LIVE or approaches your stop.</p>
+                    </div>
+                    <input type="checkbox" id="toggle-prof-alerts" class="pwa-checkbox">
+                </div>
                 <div class="pwa-switch-row">
                     <div>
                         <strong>Share My Local GPS</strong>
@@ -512,12 +554,17 @@
                     </div>
                     <input type="checkbox" id="toggle-prof-gps" class="pwa-checkbox">
                 </div>
-                <label for="prof-alert-radius">Proximity Alert Radius</label>
-                <select id="prof-alert-radius">
+                <label>Proximity Alert Radius</label>
+                <div id="prof-radius-chips" class="pwa-chip-row" data-select-id="prof-alert-radius"></div>
+                <select id="prof-alert-radius" class="hidden">
                     <option value="500">500 meters</option>
                     <option value="1000">1 km</option>
                     <option value="2000">2 km</option>
                 </select>
+                <div id="prof-fav-stops-box" class="pwa-fav-box">
+                    <label>Starred Favourite Stops</label>
+                    <div id="prof-fav-stops-list" class="pwa-chip-row"></div>
+                </div>
             </div>
 
             <div class="pwa-auth-card">
@@ -527,8 +574,9 @@
                 <p id="feedback-form-empty" class="pwa-muted">Google Feedback Form link not configured yet by Fleet Manager.</p>
                 <hr style="border:none;border-top:1px solid #E2E8F0;margin:4px 0;">
                 <div id="issue-notice" class="pwa-alert hidden"></div>
-                <label for="issue-category">Issue Category</label>
-                <select id="issue-category">
+                <label>Issue Category</label>
+                <div id="issue-cat-chips" class="pwa-chip-row" data-select-id="issue-category"></div>
+                <select id="issue-category" class="hidden">
                     <option value="route">Route</option>
                     <option value="delay">Timing / Delay</option>
                     <option value="app">App Issue</option>
@@ -630,9 +678,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20261217_2"></script>
-    <script src="js/student.js?v=20261217_2"></script>
-    <script src="js/student-pwa-portal.js?v=20261217_2"></script>
+    <script src="js/firebase-config.js?v=20261217_3"></script>
+    <script src="js/student.js?v=20261217_3"></script>
+    <script src="js/student-pwa-portal.js?v=20261217_3"></script>
 </body>
 
 </html>

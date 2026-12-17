@@ -76,23 +76,29 @@ test('getAuthorizedBusIdsForDriver returns only admin-authorized bus IDs', () =>
   assert.deepEqual(getAuthorizedBusIdsForDriver(null), []);
 });
 
-test('PWA HTML & JS pages preserve fixed links, Umami Cloud script, and Makannavar credit', () => {
+test('Student-only PWA preserves APK parity, iOS support, Umami, and Makannavar credit without Driver/Admin pages', () => {
   const rootDir = path.resolve(__dirname, '../../../..');
   const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const studentHtml = fs.readFileSync(path.join(rootDir, 'student.html'), 'utf8');
-  const driverHtml = fs.readFileSync(path.join(rootDir, 'driver.html'), 'utf8');
-  const authJs = fs.readFileSync(path.join(rootDir, 'js/auth.js'), 'utf8');
+
+  // Driver & Admin must be removed from PWA web layer (only Student remains)
+  assert.equal(fs.existsSync(path.join(rootDir, 'driver.html')), false);
+  assert.equal(fs.existsSync(path.join(rootDir, 'admin.html')), false);
+  assert.equal(fs.existsSync(path.join(rootDir, 'manifest-admin.json')), false);
+  assert.equal(fs.existsSync(path.join(rootDir, 'js/auth.js')), false);
+  assert.equal(fs.existsSync(path.join(rootDir, 'js/driver.js')), false);
+  assert.equal(fs.existsSync(path.join(rootDir, 'js/admin.js')), false);
+  assert.equal(indexHtml.includes('driver.html'), false);
+  assert.equal(indexHtml.includes('admin.html'), false);
+  assert.equal(studentHtml.includes('driver.html'), false);
+  assert.equal(studentHtml.includes('admin.html'), false);
 
   assert.equal(indexHtml.includes('href="#routes"'), false);
   assert.equal(indexHtml.includes('href="#campus-routes-section"'), true);
-  assert.equal(driverHtml.includes('2acdfe33-08f4-457b-9ae2-9bbba2f98a4d'), true);
   assert.equal(studentHtml.includes('2acdfe33-08f4-457b-9ae2-9bbba2f98a4d'), true);
   assert.equal(indexHtml.includes('Engineered by Nilesh Makannavar.'), true);
   assert.equal(studentHtml.includes('Engineered by Nilesh Makannavar.'), true);
-  assert.equal(driverHtml.includes('Engineered by Nilesh Makannavar.'), true);
-  assert.equal(authJs.includes('PENDING_APPROVAL'), true);
 
-  const adminHtml = fs.readFileSync(path.join(rootDir, 'admin.html'), 'utf8');
   const studentJs = fs.readFileSync(path.join(rootDir, 'js/student.js'), 'utf8');
   const sheetsGs = fs.readFileSync(path.join(rootDir, 'scripts/google-sheets-sync/Code.gs'), 'utf8');
   const rootRules = fs.readFileSync(path.join(rootDir, 'database.rules.json'), 'utf8');
@@ -100,12 +106,16 @@ test('PWA HTML & JS pages preserve fixed links, Umami Cloud script, and Makannav
 
   assert.equal(studentHtml.includes('manifest.json'), true);
   assert.equal(studentHtml.includes('ios-install-banner'), true);
+  assert.equal(studentHtml.includes('pwa-splash-overlay'), true);
+  assert.equal(studentHtml.includes('btn-follow-bus'), true);
+  assert.equal(studentHtml.includes('buses-tab-search'), true);
+  assert.equal(studentHtml.includes('routes-tab-search'), true);
+  assert.equal(studentHtml.includes('btn-toggle-password'), true);
   assert.equal(studentHtml.includes('value="EEE"'), true);
   assert.equal(studentHtml.includes('value="ISE"'), false);
   assert.equal(studentHtml.includes('value="OTHER"'), false);
   assert.equal(studentJs.includes('this.initStudentLocation();'), false);
   assert.equal(studentJs.includes("db.ref('routes').on('value'"), true);
-  assert.equal(adminHtml.includes('manifest-admin.json'), true);
   assert.equal(sheetsGs.includes('sendMonthlyFleetReport'), true);
   assert.equal(sheetsGs.includes('archiveAndPruneOldTrips'), true);
   assert.equal(rootRules, fbRules);
@@ -113,6 +123,8 @@ test('PWA HTML & JS pages preserve fixed links, Umami Cloud script, and Makannav
   const swJs = fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8');
   const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
   const portalJs = fs.readFileSync(path.join(rootDir, 'js/student-pwa-portal.js'), 'utf8');
+  assert.equal(swJs.includes('admin.html'), false);
+  assert.equal(swJs.includes('driver.html'), false);
   assert.equal(fs.existsSync(path.join(rootDir, 'assets/apple-touch-icon.png')), true);
   assert.equal(fs.existsSync(path.join(rootDir, 'assets/pwa-icon-192.png')), true);
   assert.equal(fs.existsSync(path.join(rootDir, 'assets/pwa-icon-512.png')), true);

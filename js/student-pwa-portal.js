@@ -102,6 +102,71 @@
     }
   }
 
+  function syncChipGroup(chipsId, selectId, onSelectChange) {
+    const container = el(chipsId);
+    const sel = el(selectId);
+    if (!container || !sel) return;
+    const opts = Array.from(sel.options || []);
+    container.innerHTML = opts
+      .map((o) => {
+        const active = o.value === sel.value ? 'active' : '';
+        return `<button type="button" class="pwa-chip ${active}" data-chip-val="${o.value}">${o.textContent}</button>`;
+      })
+      .join('');
+    container.querySelectorAll('.pwa-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-chip-val');
+        sel.value = val;
+        container.querySelectorAll('.pwa-chip').forEach((c) => c.classList.toggle('active', c === btn));
+        sel.dispatchEvent(new Event('change'));
+        if (typeof onSelectChange === 'function') onSelectChange(val);
+      });
+    });
+  }
+
+  function syncAllChipGroups() {
+    syncChipGroup('reg-branch-chips', 'reg-branch');
+    syncChipGroup('reg-sem-chips', 'reg-sem');
+    syncChipGroup('reg-bus-chips', 'reg-bus');
+    syncChipGroup('prof-branch-chips', 'prof-branch');
+    syncChipGroup('prof-sem-chips', 'prof-sem');
+    syncChipGroup('prof-bus-chips', 'prof-bus');
+    syncChipGroup('prof-stop-chips', 'prof-stop');
+    syncChipGroup('prof-radius-chips', 'prof-alert-radius');
+    syncChipGroup('issue-cat-chips', 'issue-category');
+  }
+
+  function renderFavouriteStopsProfile() {
+    const box = el('prof-fav-stops-list');
+    if (!box) return;
+    let favs = [];
+    try {
+      favs = JSON.parse(localStorage.getItem('jce_pwa_fav_stops') || '[]');
+    } catch {}
+    if (!Array.isArray(favs) || favs.length === 0) {
+      box.innerHTML = '<span class="pwa-muted">No starred stops yet. Expand Route Stops on any bus and tap ☆ to star your stop.</span>';
+      return;
+    }
+    box.innerHTML = favs
+      .map((k) => {
+        const parts = String(k).split('::');
+        const label = parts.length > 1 ? `${parts[1]} (${parts[0].replace('_', ' ')})` : k;
+        return `<button type="button" class="pwa-chip active" data-remove-fav="${k}">★ ${label} &times;</button>`;
+      })
+      .join('');
+    box.querySelectorAll('[data-remove-fav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-remove-fav');
+        const next = favs.filter((f) => f !== target);
+        localStorage.setItem('jce_pwa_fav_stops', JSON.stringify(next));
+        renderFavouriteStopsProfile();
+        if (window.studentApp && typeof window.studentApp.updateSelectedBusPanel === 'function') {
+          window.studentApp.updateSelectedBusPanel();
+        }
+      });
+    });
+  }
+
   function populateBusDropdown(selectId, selectedId) {
     const sel = el(selectId);
     if (!sel) return;
@@ -125,6 +190,7 @@
     if (selectedId && list.some((b) => b.id === selectedId)) {
       sel.value = selectedId;
     }
+    syncChipGroup(`${selectId}-chips`, selectId);
   }
 
   function populateStopDropdown(busId, selectedStop) {
@@ -133,9 +199,10 @@
     const rDef = latestRoutes[busId];
     const stops = rDef && Array.isArray(rDef.stops) ? rDef.stops : [];
     sel.innerHTML =
-      `<option value="">-- Optional Pickup Stop --</option>` +
+      `<option value="">No fixed stop</option>` +
       stops.map((s) => `<option value="${s.name}">${s.order}. ${s.name}</option>`).join('');
     if (selectedStop) sel.value = selectedStop;
+    syncChipGroup('prof-stop-chips', 'prof-stop');
   }
 
   function evaluateGateVisibility() {
@@ -242,7 +309,12 @@
     if (emptyNote) emptyNote.classList.toggle('hidden', hasPhone || hasEmail);
     if (pendContact) {
       const parts = [latestSystem.adminContactPhone, latestSystem.adminContactEmail].filter(Boolean);
-      pendContact.textContent = parts.length ? `Admin Contact: ${parts.join(' • ')}` : '';
+      pendContact.textContent = parts.length ? `Transport Office Contact: ${parts.join(' • ')}` : '';
+    }
+    const lockContact = el('stu-lock-contact');
+    if (lockContact) {
+      const parts = [latestSystem.adminContactPhone, latestSystem.adminContactEmail].filter(Boolean);
+      lockContact.textContent = parts.length ? `Admin Contact: ${parts.join(' • ')}` : '';
     }
 
     evaluateGateVisibility();
@@ -258,14 +330,20 @@
     if (el('prof-name')) el('prof-name').value = profile.name || '';
     if (el('prof-usn')) el('prof-usn').value = profile.usn || '';
     if (el('prof-phone')) el('prof-phone').value = profile.phone || '';
+    if (el('prof-photo')) el('prof-photo').value = profile.photoUrl || '';
     if (el('prof-branch')) el('prof-branch').value = dept;
     if (el('prof-sem')) el('prof-sem').value = sem;
     if (el('prof-alert-radius') && profile.alertRadiusMeters) {
       el('prof-alert-radius').value = String(profile.alertRadiusMeters);
     }
+    if (el('toggle-prof-alerts')) {
+      el('toggle-prof-alerts').checked = Boolean(profile.alertEnabled);
+    }
 
     populateBusDropdown('prof-bus', busId);
     populateStopDropdown(busId, profile.preferredStop || '');
+    syncAllChipGroups();
+    renderFavouriteStopsProfile();
 
     // Update Navy + Gold Transit Pass Hero Card
     const initials = (profile.name || 'JS')
@@ -274,7 +352,16 @@
       .slice(0, 2)
       .map((w) => (w[0] || '').toUpperCase())
       .join('');
-    if (el('pass-avatar')) el('pass-avatar').textContent = initials || 'JS';
+    const avatarEl = el('pass-avatar');
+    if (avatarEl) {
+      if (profile.photoUrl && /^https?:\/\//i.test(profile.photoUrl)) {
+        avatarEl.innerHTML = `<img src="${profile.photoUrl}" alt="Student Photo" class="pwa-pass-avatar-img">`;
+        avatarEl.style.background = 'transparent';
+      } else {
+        avatarEl.textContent = initials || 'JS';
+        avatarEl.style.background = '#F5A900';
+      }
+    }
     if (el('pass-hero-name')) el('pass-hero-name').textContent = profile.name || 'Student';
     if (el('pass-hero-email')) el('pass-hero-email').textContent = profile.email || '--';
     if (el('pass-hero-usn')) el('pass-hero-usn').textContent = profile.usn || '--';
@@ -304,9 +391,29 @@
   }
 
   function setupAuthAndPortal() {
+    const splash = el('pwa-splash-overlay');
+    if (splash) {
+      setTimeout(() => {
+        splash.classList.add('fade-out');
+        setTimeout(() => splash.classList.add('hidden'), 360);
+      }, 850);
+    }
+
     initServiceWorkerAndInstall();
     populateBusDropdown('reg-bus', 'BUS_01');
     populateBusDropdown('prof-bus', 'BUS_01');
+    syncAllChipGroups();
+    renderFavouriteStopsProfile();
+
+    const pwToggle = el('btn-toggle-password');
+    const pwInput = el('stu-password');
+    if (pwToggle && pwInput) {
+      pwToggle.addEventListener('click', () => {
+        const show = pwInput.type === 'password';
+        pwInput.type = show ? 'text' : 'password';
+        pwToggle.textContent = show ? 'Hide' : 'Show';
+      });
+    }
 
     document.querySelectorAll('[data-pwa-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -415,7 +522,17 @@
         await auth.signOut();
         el('stu-pending-box').classList.remove('hidden');
         el('stu-auth-form-card').classList.add('hidden');
-        el('stu-pending-summary').textContent = `${name} (${usn}) • ${branch} ${sem} Sem • Submitted ${new Date(now).toLocaleString()}`;
+        const summaryEl = el('stu-pending-summary');
+        if (summaryEl) {
+          summaryEl.innerHTML = `
+            <div class="pwa-summary-row"><span>Status</span><strong>Pending Admin Approval</strong></div>
+            <div class="pwa-summary-row"><span>Student</span><strong>${name}</strong></div>
+            <div class="pwa-summary-row"><span>USN / ID</span><strong>${usn}</strong></div>
+            <div class="pwa-summary-row"><span>Academic</span><strong>${branch} &bull; ${sem} Sem</strong></div>
+            <div class="pwa-summary-row"><span>Preferred Bus</span><strong>${preferredBusId.replace('_', ' ')}</strong></div>
+            <div class="pwa-summary-row"><span>Submitted</span><strong>${new Date(now).toLocaleDateString()}</strong></div>
+          `;
+        }
       } catch (err) {
         showNotice('stu-auth-error', err.message);
       }
@@ -427,17 +544,52 @@
       setAuthTab('login');
     });
 
+    const lockRefreshBtn = el('btn-lock-refresh');
+    if (lockRefreshBtn) {
+      lockRefreshBtn.addEventListener('click', async () => {
+        if (!currentUser) return;
+        lockRefreshBtn.disabled = true;
+        lockRefreshBtn.textContent = 'Checking Approval...';
+        try {
+          const snap = await db.ref(`students/${currentUser.uid}`).once('value');
+          const p = snap.exists() ? snap.val() : null;
+          if (p) {
+            currentProfile = { uid: currentUser.uid, ...p };
+            applyProfileToUi(currentProfile);
+            evaluateGateVisibility();
+          }
+        } catch {}
+        lockRefreshBtn.disabled = false;
+        lockRefreshBtn.textContent = 'Check Approval Status';
+      });
+    }
+
     el('btn-stu-signout').addEventListener('click', () => auth.signOut());
     el('btn-lock-signout').addEventListener('click', () => auth.signOut());
+
+    const profAlertsToggle = el('toggle-prof-alerts');
+    if (profAlertsToggle) {
+      profAlertsToggle.addEventListener('change', async () => {
+        if (!currentUser) return;
+        const alertEnabled = Boolean(profAlertsToggle.checked);
+        try {
+          await db.ref(`students/${currentUser.uid}`).update({ alertEnabled, updatedAt: Date.now() });
+          if (currentProfile) currentProfile.alertEnabled = alertEnabled;
+          showNotice('prof-notice', alertEnabled ? 'Smart arrival alerts enabled.' : 'Smart arrival alerts turned off.');
+        } catch {}
+      });
+    }
 
     el('btn-save-profile').addEventListener('click', async () => {
       if (!currentUser) return;
       const name = el('prof-name').value.trim();
       const phone = el('prof-phone').value.trim();
+      const photoUrl = el('prof-photo') ? el('prof-photo').value.trim() : '';
       const branch = el('prof-branch').value;
       const semester = el('prof-sem').value;
       const preferredBusId = el('prof-bus').value;
       const preferredStop = el('prof-stop').value;
+      const alertEnabled = Boolean(el('toggle-prof-alerts') && el('toggle-prof-alerts').checked);
       const alertRadiusMeters = Number(el('prof-alert-radius') ? el('prof-alert-radius').value : '1000') || 1000;
       if (!name) {
         showNotice('prof-notice', 'Full name cannot be empty.');
@@ -446,11 +598,13 @@
       const patch = {
         name,
         phone,
+        photoUrl,
         branch,
         department: branch,
         semester,
         preferredBusId,
         preferredStop,
+        alertEnabled,
         alertRadiusMeters,
         updatedAt: Date.now(),
       };
@@ -544,6 +698,7 @@
 
   window.studentPortal = {
     switchTab: switchTab,
+    renderFavouriteStops: renderFavouriteStopsProfile,
     onSystemConfig: updateSystemDisplay,
     onRoutesUpdate: function (routes) {
       latestRoutes = routes || latestRoutes;

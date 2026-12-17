@@ -1,20 +1,18 @@
-/* JCE College Bus Tracker — Lightweight Offline Shell Service Worker (Zero Cost) */
-const CACHE_NAME = 'jce-bus-pwa-v20261217';
+/* JCE College Bus Tracker — Student PWA Offline Shell Service Worker (Zero Cost) */
+const CACHE_NAME = 'jce-bus-student-pwa-v20261217_3';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './student.html',
-  './admin.html',
   './manifest.json',
-  './manifest-admin.json',
   './css/style.css',
   './css/student.css',
-  './css/admin.css',
+  './js/splash.js',
   './js/firebase-config.js',
   './js/student.js',
   './js/student-pwa-portal.js',
-  './js/admin.js',
   './assets/logo.png',
+  './assets/jce-bus-tracker-logo.png',
   './assets/apple-touch-icon.png',
   './assets/pwa-icon-192.png',
   './assets/pwa-icon-512.png'

@@ -2924,3 +2924,192 @@ body.full-map-active .mobile-bottom-navbar {
 .transit-main-container {
     padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important;
 }
+
+/* iOS Safari & Standalone Native APK Parity Polish */
+* {
+    -webkit-tap-highlight-color: transparent;
+}
+html, body {
+    -webkit-overflow-scrolling: touch;
+}
+.transit-top-header {
+    padding-top: env(safe-area-inset-top, 0px);
+}
+.pwa-auth-card input,
+.pwa-auth-card select,
+.pwa-auth-card textarea,
+.search-input-field {
+    font-size: 16px !important; /* Prevents iOS Safari zoom-on-focus */
+}
+.header-student-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(245, 169, 0, 0.16);
+    border: 1px solid rgba(245, 169, 0, 0.45);
+    color: #FBBF24;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+}
+.pwa-splash-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: linear-gradient(160deg, #070E1E 0%, #0B152D 65%, #111F3F 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+.pwa-splash-overlay.fade-out {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+.pwa-splash-card {
+    text-align: center;
+    color: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+.pwa-splash-logo {
+    width: 112px;
+    height: 112px;
+    border-radius: 26px;
+    object-fit: contain;
+    background: #FFFFFF;
+    padding: 8px;
+    box-shadow: 0 12px 32px rgba(245, 169, 0, 0.28);
+}
+.pwa-splash-title {
+    margin: 6px 0 0;
+    font-size: 1.25rem;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+    color: #FFFFFF;
+}
+.pwa-splash-tagline {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: #F5A900;
+}
+.pwa-splash-sub {
+    font-size: 0.75rem;
+    color: #94A3B8;
+    font-weight: 600;
+}
+.pwa-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.pwa-chip {
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1.5px solid #CBD5E1;
+    background: #F8FAFC;
+    color: #1E293B;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.pwa-chip.active {
+    background: #0B152D;
+    border-color: #0B152D;
+    color: #FBBF24;
+}
+.pwa-password-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+.pwa-password-wrap input {
+    width: 100%;
+    padding-right: 60px;
+}
+.pwa-eye-btn {
+    position: absolute;
+    right: 8px;
+    background: #E2E8F0;
+    color: #0F172A;
+    border: none;
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.pwa-summary-card {
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.pwa-summary-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.8rem;
+}
+.pwa-summary-row span {
+    color: #64748B;
+    font-weight: 600;
+}
+.pwa-summary-row strong {
+    color: #0F172A;
+    font-weight: 800;
+    text-align: right;
+}
+.pwa-quick-matches {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 8px 2px 2px;
+    -webkit-overflow-scrolling: touch;
+}
+.pwa-quick-chip {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #0F172A;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.pwa-quick-chip.active {
+    background: #0B152D;
+    border-color: #F5A900;
+    color: #FBBF24;
+}
+.btn-my-location-pill.active {
+    background: #0B152D !important;
+    border-color: #F5A900 !important;
+    color: #FBBF24 !important;
+}
+.pwa-fav-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+}
+.pwa-pass-avatar-img {
+    width: 52px;
+    height: 52px;
+    border-radius: 26px;
+    object-fit: cover;
+    border: 2px solid #F5A900;
+    flex-shrink: 0;
+}
