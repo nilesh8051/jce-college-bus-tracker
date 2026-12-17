@@ -3,7 +3,7 @@
   "name": "JCE College Bus Tracker",
   "short_name": "JCE Bus",
   "description": "Live campus bus tracking, route stops, and transit pass for Jain College of Engineering, Belagavi.",
-  "start_url": "student.html",
+  "start_url": "./student.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
@@ -14,13 +14,19 @@
       "src": "assets/pwa-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "assets/pwa-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "assets/pwa-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
