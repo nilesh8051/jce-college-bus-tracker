@@ -8,6 +8,13 @@
     "packages/*"
   ],
   "scripts": {
+    "start:student": "npm --workspace=@jce/student-app run start",
+    "start:student:tunnel": "npm --workspace=@jce/student-app run start:tunnel",
+    "start:driver": "npm --workspace=@jce/driver-app run start",
+    "start:driver:tunnel": "npm --workspace=@jce/driver-app run start:tunnel",
+    "start:admin": "npm --workspace=@jce/admin-app run start",
+    "start:admin:tunnel": "npm --workspace=@jce/admin-app run start:tunnel",
+    "eas-build-pre-install": "node scripts/prepare-dev-client-build.js",
     "build:packages": "npm --workspace=@jce/common-services run build",
     "typecheck": "npm --workspaces --if-present run typecheck",
     "test": "npm --workspace=@jce/common-services run build && npm --workspaces --if-present run test && node --test firebase/tests/rules-security.test.js",
@@ -16,6 +23,7 @@
     "firebase:seed": "node firebase/seed/generate-seed.js"
   },
   "devDependencies": {
+    "@expo/ngrok": "^4.1.0",
     "typescript": "^5.8.3"
   }
 }

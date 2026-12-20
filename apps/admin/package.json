@@ -4,10 +4,21 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "start": "expo start",
+    "start": "npx expo start --dev-client",
+    "start:admin": "npx expo start --dev-client",
+    "start:tunnel": "npx expo start --dev-client --tunnel",
     "android": "expo run:android",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js"
+  },
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "expo-dev-client",
+        "expo-dev-launcher",
+        "expo-dev-menu"
+      ]
+    }
   },
   "dependencies": {
     "@jce/common-services": "*",
@@ -29,6 +40,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
-    "@types/react": "~18.3.12"
+    "@types/react": "~18.3.12",
+    "expo-dev-client": "~5.0.20"
   }
 }

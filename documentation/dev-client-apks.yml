@@ -1,0 +1,72 @@
+name: Build JCE Dev-Client APKs (Live Testing)
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Which dev-client app(s) to build"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - student
+          - driver
+          - admin
+
+jobs:
+  build-dev-client-apks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ inputs.app == 'all' && fromJSON('["student","driver","admin"]') || fromJSON(format('["{0}"]', inputs.app)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Verify preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build @jce/common-services
+        run: npm --workspace=@jce/common-services run build
+
+      - name: Enable expo-dev-client only for this dev-client APK
+        env:
+          JCE_USE_METRO: "1"
+        run: node scripts/prepare-dev-client-build.js
+
+      - name: Expo Prebuild Android (Dev Client + Metro enabled)
+        working-directory: apps/${{ matrix.app }}
+        env:
+          EXPO_NO_TELEMETRY: "1"
+          JCE_USE_METRO: "1"
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build Dev-Client APK
+        working-directory: apps/${{ matrix.app }}/android
+        env:
+          JCE_USE_METRO: "1"
+        run: |
+          mkdir -p ../../../builds/apks
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "../../../builds/apks/jce-${{ matrix.app }}-dev-client.apk"
+
+      - name: Upload Dev-Client APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jce-${{ matrix.app }}-dev-client-apk
+          path: builds/apks/jce-${{ matrix.app }}-dev-client.apk
+          retention-days: 30

@@ -13,7 +13,12 @@ const {
  */
 function withStandaloneDebugApk(config) {
   if (process.env.JCE_USE_METRO === '1') {
-    return config;
+    try {
+      const withDevClient = require('expo-dev-client/app.plugin');
+      return withDevClient(config);
+    } catch {
+      return config;
+    }
   }
 
   config = withAppBuildGradle(config, (mod) => {
