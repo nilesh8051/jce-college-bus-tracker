@@ -2,6 +2,13 @@
 <html lang="en">
 
 <head>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtm.js?id=G-PZ3DRYP6BP"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>JCE College Bus Tracker | Connect • Track • Arrive</title>
@@ -22,16 +29,9 @@
     <link rel="icon" type="image/png" href="assets/pwa-icon-192.png">
 
     <!-- Umami Analytics -->
-    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d"></script>
-
-    <!-- Google Analytics 4 (GA4) — Replace G-XXXXXXXXXX with your GA4 Measurement ID if different -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
-    <script>
-        window.dataLayer = window.dataLayer || [];
-        function gtag(){dataLayer.push(arguments);}
-        gtag('js', new Date());
-        gtag('config', 'G-XXXXXXXXXX');
-    </script>
+    <script defer src="https://cloud.umami.is/script.js"
+        data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d"></script>
+</head>
 </head>
 
 <body>
@@ -1081,25 +1081,35 @@
 
         function initCampusRoutesLiveSync() {
             const grid = document.querySelector('.routes-preview-grid');
+            const defaultRoutes = { ...((window.APP_CONFIG && window.APP_CONFIG.ROUTES) || {}) };
             let liveBuses = {};
-            let liveRoutes = null;
+            let liveRoutes = {};
 
             const renderHomeRoutes = () => {
                 if (!grid) return;
-                const routesObj = liveRoutes || (window.APP_CONFIG && window.APP_CONFIG.ROUTES) || {};
-                const keys = Object.keys(routesObj).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                const keySet = new Set([
+                    ...Object.keys(liveBuses || {}),
+                    ...Object.keys(liveRoutes || {})
+                ]);
+                if (keySet.size === 0) {
+                    Object.keys(defaultRoutes).forEach((k) => keySet.add(k));
+                }
+                const keys = Array.from(keySet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
                 if (keys.length === 0) return;
 
                 const now = Date.now();
                 const STALE_THRESHOLD_MS = 120000;
 
                 grid.innerHTML = keys.map((busId) => {
-                    const r = routesObj[busId] || {};
+                    const liveR = liveRoutes[busId] || {};
+                    const defR = defaultRoutes[busId] || {};
                     const bus = liveBuses[busId] || {};
                     const routeName = bus.route && !String(bus.route).includes('⇄')
                         ? String(bus.route).trim()
-                        : (r.routeName || 'Assigned Route');
-                    const stops = Array.isArray(r.stops) ? r.stops : [];
+                        : (liveR.routeName || defR.routeName || 'Assigned Route');
+                    const liveStops = Array.isArray(liveR.stops) ? liveR.stops : [];
+                    const defStops = Array.isArray(defR.stops) ? defR.stops : [];
+                    const stops = liveStops.length > 0 ? liveStops : defStops;
                     const isLive = bus.status === 'live' && typeof bus.timestamp === 'number' && (now - bus.timestamp < STALE_THRESHOLD_MS);
                     const stopsHtml = stops.map((s, idx) =>
                         `<span>${s.name}</span>${idx < stops.length - 1 ? '<span class="arrow">➔</span>' : ''}`
@@ -1128,10 +1138,8 @@
             if (!db) return;
 
             db.ref('routes').on('value', (snap) => {
-                if (snap && snap.exists()) {
-                    liveRoutes = snap.val() || {};
-                    renderHomeRoutes();
-                }
+                liveRoutes = (snap && snap.exists()) ? (snap.val() || {}) : {};
+                renderHomeRoutes();
             });
 
             db.ref('buses').on('value', (snapshot) => {

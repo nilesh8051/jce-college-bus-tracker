@@ -47,7 +47,7 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
   const [name, setName] = useState('');
   const [usn, setUsn] = useState('');
   const [phone, setPhone] = useState('');
-  const [branch, setBranch] = useState('CSE');
+  const [branch, setBranch] = useState<string>(JCE_BRANCHES[0]);
   const [semester, setSemester] = useState('1st');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -304,12 +304,9 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
 
           {mode === 'register' ? (
             <>
-              <ErrorBanner
-                message="Only authorized JCE students can access tracking. New registrations require Fleet Admin approval."
-                tone="warning"
-              />
-
-              <Text style={styles.label}>FULL NAME *</Text>
+              <Text style={styles.label}>
+                FULL NAME <Text style={styles.reqStar}>*</Text>
+              </Text>
               <TextInput
                 style={styles.input}
                 placeholder="Enter your full name"
@@ -318,17 +315,21 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
                 onChangeText={setName}
               />
 
-              <Text style={styles.label}>USN / COLLEGE ID *</Text>
+              <Text style={styles.label}>
+                USN / COLLEGE ID <Text style={styles.reqStar}>*</Text>
+              </Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. 2JI23CS045"
+                placeholder="Enter your USN"
                 placeholderTextColor={JCE_COLORS.textMuted}
                 autoCapitalize="characters"
                 value={usn}
                 onChangeText={setUsn}
               />
 
-              <Text style={styles.label}>MOBILE NUMBER *</Text>
+              <Text style={styles.label}>
+                MOBILE NUMBER <Text style={styles.reqStar}>*</Text>
+              </Text>
               <TextInput
                 style={styles.input}
                 placeholder="10-digit mobile number"
@@ -338,7 +339,9 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
                 onChangeText={setPhone}
               />
 
-              <Text style={styles.label}>BRANCH / DEPARTMENT *</Text>
+              <Text style={styles.label}>
+                BRANCH / DEPARTMENT <Text style={styles.reqStar}>*</Text>
+              </Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -365,7 +368,9 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
                 })}
               </ScrollView>
 
-              <Text style={styles.label}>SEMESTER *</Text>
+              <Text style={styles.label}>
+                SEMESTER <Text style={styles.reqStar}>*</Text>
+              </Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -392,7 +397,9 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
                 })}
               </ScrollView>
 
-              <Text style={styles.label}>PREFERRED BUS / ROUTE *</Text>
+              <Text style={styles.label}>
+                PREFERRED BUS / ROUTE <Text style={styles.reqStar}>*</Text>
+              </Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -421,10 +428,12 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
             </>
           ) : null}
 
-          <Text style={styles.label}>EMAIL ADDRESS</Text>
+          <Text style={styles.label}>
+            EMAIL ADDRESS <Text style={styles.reqStar}>*</Text>
+          </Text>
           <TextInput
             style={styles.input}
-            placeholder="student@jce.ac.in"
+            placeholder="Enter your email address"
             placeholderTextColor={JCE_COLORS.textMuted}
             keyboardType="email-address"
             autoCapitalize="none"
@@ -434,7 +443,9 @@ export const StudentAuthScreen: React.FC<StudentAuthScreenProps> = ({
 
           {mode !== 'reset' ? (
             <>
-              <Text style={styles.label}>PASSWORD</Text>
+              <Text style={styles.label}>
+                PASSWORD <Text style={styles.reqStar}>*</Text>
+              </Text>
               <View style={styles.passwordWrap}>
                 <TextInput
                   style={styles.passwordInput}
@@ -590,6 +601,10 @@ const styles = StyleSheet.create({
     color: JCE_COLORS.textSecondary,
     letterSpacing: 0.6,
     marginTop: 4,
+  },
+  reqStar: {
+    color: JCE_COLORS.danger,
+    fontWeight: '800',
   },
   input: {
     minHeight: 46,

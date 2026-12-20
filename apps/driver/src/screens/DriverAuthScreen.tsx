@@ -464,7 +464,7 @@ export const DriverAuthScreen: React.FC<DriverAuthScreenProps> = ({
           <Text style={styles.label}>DRIVER EMAIL *</Text>
           <TextInput
             style={styles.input}
-            placeholder="driver01@jce.ac.in"
+            placeholder="Enter your email address"
             placeholderTextColor={JCE_COLORS.darkMuted}
             keyboardType="email-address"
             autoCapitalize="none"

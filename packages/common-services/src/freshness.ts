@@ -1,4 +1,4 @@
-import { FRESHNESS_THRESHOLDS } from './constants';
+import { FRESHNESS_THRESHOLDS, INITIAL_ROUTES } from './constants';
 import { isValidCoordinate } from './geo';
 import { BusFreshnessStatus, BusTelemetry, RouteDefinition } from './types';
 
@@ -89,4 +89,49 @@ export function formatRelativeTime(
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
+}
+
+/**
+ * Builds the complete fleet Routes directory by combining live /buses,
+ * live /routes overrides, and default route definitions so every active fleet
+ * bus appears dynamically even if /routes only contains partial entries.
+ */
+export function buildAllBusRoutesMap(
+  buses: Record<string, BusTelemetry> = {},
+  routesMap: Record<string, RouteDefinition> = {},
+  defaultRoutes: Record<string, RouteDefinition> = INITIAL_ROUTES
+): Record<string, RouteDefinition> {
+  const combined: Record<string, RouteDefinition> = {};
+  const busIds = new Set<string>([
+    ...Object.keys(buses || {}),
+    ...Object.keys(routesMap || {}),
+  ]);
+
+  if (busIds.size === 0) {
+    Object.keys(defaultRoutes || {}).forEach((busId) => busIds.add(busId));
+  }
+
+  const sortedIds = Array.from(busIds).sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true })
+  );
+
+  for (const busId of sortedIds) {
+    const liveRoute = routesMap?.[busId];
+    const bus = buses?.[busId];
+    const fallback = defaultRoutes?.[busId];
+    const liveStops = Array.isArray(liveRoute?.stops) ? liveRoute.stops : [];
+    const fallbackStops = Array.isArray(fallback?.stops) ? fallback.stops : [];
+
+    combined[busId] = {
+      busId,
+      routeName:
+        (liveRoute?.routeName && liveRoute.routeName.trim()) ||
+        (bus?.route && bus.route.trim()) ||
+        (fallback?.routeName && fallback.routeName.trim()) ||
+        busId,
+      stops: liveStops.length > 0 ? liveStops : fallbackStops,
+    };
+  }
+
+  return combined;
 }

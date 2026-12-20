@@ -1344,6 +1344,26 @@ body.full-map-active .mobile-bottom-navbar {
     color: var(--jce-navy);
 }
 
+.map-compass-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(11, 21, 45, 0.92);
+    color: #F5A900;
+    border: 1.5px solid rgba(245, 169, 0, 0.6);
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    pointer-events: auto;
+}
+
+.compass-arrow {
+    display: inline-block;
+    transition: transform 0.25s ease;
+}
+
 .btn-map-zoom .stack-control-icon {
     font-size: 1.2rem;
     line-height: 1;
@@ -1786,11 +1806,12 @@ body.full-map-active .mobile-bottom-navbar {
     background: var(--bg-card-subtle);
     border: 1.5px solid var(--border-light);
     border-radius: var(--radius-md);
-    padding: 0.8rem 0.95rem;
+    padding: 0.85rem 1rem;
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.4rem;
+    min-width: 0;
     box-sizing: border-box;
     transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     position: relative;
@@ -1823,6 +1844,7 @@ body.full-map-active .mobile-bottom-navbar {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 0.5rem;
 }
 
 .bus-id-tag {
@@ -1833,6 +1855,8 @@ body.full-map-active .mobile-bottom-navbar {
     display: flex;
     align-items: center;
     gap: 0.35rem;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .bus-route-name {
@@ -1887,6 +1911,7 @@ body.full-map-active .mobile-bottom-navbar {
     font-weight: 800;
     letter-spacing: 0.03em;
     white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .status-chip.live {
@@ -3141,20 +3166,122 @@ html, body, .student-app-layout {
     overflow-x: hidden;
 }
 
-/* Responsive Desktop / Wide-Screen Layout */
-@media (min-width: 900px) {
+.req-star {
+    color: #DC2626;
+    font-weight: 800;
+}
+
+.pwa-contact-card {
+    border-color: #CBD5E1;
+}
+.pwa-contact-details {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.pwa-contact-line {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #0F172A;
+}
+.pwa-contact-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    gap: 8px;
+}
+.pwa-contact-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    border-radius: 12px;
+    font-size: 0.84rem;
+    font-weight: 800;
+    text-decoration: none;
+    text-align: center;
+}
+.pwa-contact-btn.call {
+    background: #0B152D;
+    color: #F5A900;
+}
+.pwa-contact-btn.whatsapp {
+    background: #16A34A;
+    color: #FFFFFF;
+}
+.pwa-contact-btn.email {
+    background: #EFF6FF;
+    color: #1D4ED8;
+    border: 1px solid #3B82F6;
+}
+
+/* Mobile Header Polish (< 400px) so JCE COLLEGE BUS TRACKER fits cleanly without truncation */
+@media (max-width: 400px) {
+    .transit-title {
+        font-size: 0.82rem;
+    }
+    .header-student-pill {
+        display: none;
+    }
+}
+
+/* Directory Card Grids Across Mobile / Tablet / Desktop */
+#pwa-tab-buses .bus-cards-container,
+#pwa-tab-routes .bus-cards-container {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    max-height: none;
+    overflow-y: visible;
+    padding-right: 0;
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+    #pwa-tab-buses .bus-cards-container,
+    #pwa-tab-routes .bus-cards-container {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+}
+
+/* Responsive Tablet & Wide Desktop Layout (>= 768px) */
+@media (min-width: 768px) {
     .transit-header-inner,
     .network-status-strip {
-        max-width: 1160px;
+        max-width: 1200px;
         margin-left: auto;
         margin-right: auto;
         width: 100%;
     }
     .transit-main-container {
-        max-width: 1160px !important;
+        max-width: 1200px !important;
         margin: 0 auto !important;
-        padding: 18px 24px 96px !important;
+        width: 100% !important;
+        padding: 24px 24px 96px !important;
+        box-sizing: border-box;
     }
+    .mobile-bottom-navbar {
+        left: 0 !important;
+        right: 0 !important;
+        max-width: none !important;
+        width: 100%;
+        transform: none !important;
+        border-radius: 0 !important;
+        justify-content: center;
+        gap: 24px;
+        padding-left: max(24px, calc((100vw - 1200px) / 2));
+        padding-right: max(24px, calc((100vw - 1200px) / 2));
+    }
+    .mobile-bottom-navbar .bottom-nav-item {
+        max-width: 160px;
+    }
+}
+
+@media (min-width: 900px) {
     #pwa-tab-map {
         display: grid;
         grid-template-columns: 1.55fr 1fr;
@@ -3177,12 +3304,6 @@ html, body, .student-app-layout {
     #pwa-tab-map .selected-bus-section {
         margin-bottom: 0;
     }
-    #pwa-tab-buses .bus-cards-container,
-    #pwa-tab-routes .bus-cards-container {
-        display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 14px;
-    }
     .pwa-portal-stack {
         display: grid !important;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3193,12 +3314,12 @@ html, body, .student-app-layout {
     #btn-stu-signout {
         grid-column: 1 / -1;
     }
-    .mobile-bottom-navbar {
-        max-width: 540px;
-        left: 50% !important;
-        transform: translateX(-50%);
-        border-radius: 18px 18px 0 0;
-        border: 1px solid #E2E8F0;
-        box-shadow: 0 -4px 24px rgba(11, 21, 45, 0.14);
+}
+
+@media (min-width: 1024px) {
+    #pwa-tab-buses .bus-cards-container,
+    #pwa-tab-routes .bus-cards-container {
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 16px;
     }
 }

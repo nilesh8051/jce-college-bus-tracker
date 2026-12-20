@@ -315,24 +315,55 @@
     }
 
     const callBtn = el('btn-contact-call');
+    const waBtn = el('btn-contact-whatsapp');
     const mailBtn = el('btn-contact-email');
+    const detailsBox = el('contact-details-box');
+    const phoneText = el('contact-phone-text');
+    const emailText = el('contact-email-text');
     const emptyNote = el('contact-empty-note');
     const pendContact = el('stu-pending-contact');
     const hasPhone = Boolean(latestSystem.adminContactPhone);
     const hasEmail = Boolean(latestSystem.adminContactEmail);
+
+    if (detailsBox) detailsBox.classList.toggle('hidden', !hasPhone && !hasEmail);
+    if (phoneText) {
+      if (hasPhone) {
+        phoneText.textContent = `Mobile: ${latestSystem.adminContactPhone}`;
+        phoneText.classList.remove('hidden');
+      } else {
+        phoneText.classList.add('hidden');
+      }
+    }
+    if (emailText) {
+      if (hasEmail) {
+        emailText.textContent = `Email: ${latestSystem.adminContactEmail}`;
+        emailText.classList.remove('hidden');
+      } else {
+        emailText.classList.add('hidden');
+      }
+    }
+
     if (callBtn) {
       if (hasPhone) {
         callBtn.href = `tel:${latestSystem.adminContactPhone}`;
-        callBtn.textContent = `📞 Call Fleet Manager (${latestSystem.adminContactPhone})`;
         callBtn.classList.remove('hidden');
       } else {
         callBtn.classList.add('hidden');
       }
     }
+    if (waBtn) {
+      if (hasPhone) {
+        const digits = String(latestSystem.adminContactPhone).replace(/\D/g, '');
+        const waNum = digits.length === 10 ? `91${digits}` : digits;
+        waBtn.href = `https://wa.me/${waNum}`;
+        waBtn.classList.remove('hidden');
+      } else {
+        waBtn.classList.add('hidden');
+      }
+    }
     if (mailBtn) {
       if (hasEmail) {
         mailBtn.href = `mailto:${latestSystem.adminContactEmail}`;
-        mailBtn.textContent = `✉️ Email Fleet Manager (${latestSystem.adminContactEmail})`;
         mailBtn.classList.remove('hidden');
       } else {
         mailBtn.classList.add('hidden');
@@ -352,10 +383,24 @@
     evaluateGateVisibility();
   }
 
+  function normalizeBranchCode(raw) {
+    const val = String(raw || '').trim();
+    const legacy = {
+      CSE: 'CS',
+      ECE: 'EC',
+      EEE: 'EE',
+      AIML: 'AI & ML',
+      CIVIL: 'CV',
+    };
+    const mapped = legacy[val] || val;
+    const allowed = ['CV', 'ME', 'EE', 'EC', 'CS', 'AI & ML', 'MBA', 'MCA'];
+    return allowed.includes(mapped) ? mapped : 'CV';
+  }
+
   function applyProfileToUi(profile) {
     if (!profile) return;
     currentProfile = profile;
-    const dept = profile.department || profile.branch || 'CSE';
+    const dept = normalizeBranchCode(profile.department || profile.branch);
     const sem = profile.semester || '1st';
     const busId = profile.preferredBusId || 'BUS_01';
 
@@ -365,8 +410,14 @@
     if (el('prof-photo')) el('prof-photo').value = profile.photoUrl || '';
     if (el('prof-branch')) el('prof-branch').value = dept;
     if (el('prof-sem')) el('prof-sem').value = sem;
-    if (el('prof-alert-radius') && profile.alertRadiusMeters) {
-      el('prof-alert-radius').value = String(profile.alertRadiusMeters);
+    if (el('prof-alert-radius')) {
+      if (profile.alertEnabled === false) {
+        el('prof-alert-radius').value = '0';
+      } else {
+        const allowedR = ['1000', '2000', '5000'];
+        const rStr = String(profile.alertRadiusMeters || 1000);
+        el('prof-alert-radius').value = allowedR.includes(rStr) ? rStr : '1000';
+      }
     }
     if (el('toggle-prof-alerts')) {
       el('toggle-prof-alerts').checked = Boolean(profile.alertEnabled);
@@ -696,23 +747,57 @@
       });
     }
 
+    const profRadiusSel = el('prof-alert-radius');
+    if (profRadiusSel) {
+      profRadiusSel.addEventListener('change', async () => {
+        if (!currentUser) return;
+        const val = Number(profRadiusSel.value || '0');
+        const nextEnabled = val > 0;
+        if (el('toggle-prof-alerts')) {
+          el('toggle-prof-alerts').checked = nextEnabled;
+        }
+        if (nextEnabled && 'Notification' in window && Notification.permission === 'default') {
+          try { await Notification.requestPermission(); } catch {}
+        }
+        try {
+          const patch = nextEnabled
+            ? { alertEnabled: true, alertRadiusMeters: val, updatedAt: Date.now() }
+            : { alertEnabled: false, updatedAt: Date.now() };
+          await db.ref(`students/${currentUser.uid}`).update(patch);
+          if (currentProfile) {
+            currentProfile.alertEnabled = nextEnabled;
+            if (nextEnabled) currentProfile.alertRadiusMeters = val;
+          }
+          showNotice(
+            'prof-notice',
+            nextEnabled
+              ? `Proximity alert set to ${val / 1000} km.`
+              : 'Proximity arrival alert turned off.'
+          );
+        } catch {}
+      });
+    }
+
     el('btn-save-profile').addEventListener('click', async () => {
       if (!currentUser) return;
       const name = el('prof-name').value.trim();
+      const usn = el('prof-usn') ? el('prof-usn').value.trim().toUpperCase() : '';
       const phone = el('prof-phone').value.trim();
       const photoUrl = el('prof-photo') ? el('prof-photo').value.trim() : '';
       const branch = el('prof-branch').value;
       const semester = el('prof-sem').value;
       const preferredBusId = el('prof-bus').value;
       const preferredStop = el('prof-stop').value;
-      const alertEnabled = Boolean(el('toggle-prof-alerts') && el('toggle-prof-alerts').checked);
-      const alertRadiusMeters = Number(el('prof-alert-radius') ? el('prof-alert-radius').value : '1000') || 1000;
+      const radiusVal = Number(el('prof-alert-radius') ? el('prof-alert-radius').value : '1000');
+      const alertEnabled = radiusVal > 0 && Boolean(el('toggle-prof-alerts') ? el('toggle-prof-alerts').checked : true);
+      const alertRadiusMeters = radiusVal > 0 ? radiusVal : ((currentProfile && currentProfile.alertRadiusMeters) || 1000);
       if (!name) {
         showNotice('prof-notice', 'Full name cannot be empty.');
         return;
       }
       const patch = {
         name,
+        usn,
         phone,
         photoUrl,
         branch,
@@ -871,6 +956,17 @@
     switchTab: switchTab,
     updateBackButton: updateBackButtonVisibility,
     renderFavouriteStops: renderFavouriteStopsProfile,
+    getAlertConfig: function () {
+      const enabled = currentProfile
+        ? Boolean(currentProfile.alertEnabled)
+        : Boolean(el('toggle-prof-alerts') && el('toggle-prof-alerts').checked);
+      const radiusRaw = Number(el('prof-alert-radius') ? el('prof-alert-radius').value : (currentProfile && currentProfile.alertRadiusMeters) || 1000);
+      return {
+        enabled: enabled && radiusRaw > 0,
+        busId: (currentProfile && currentProfile.preferredBusId) || (el('prof-bus') && el('prof-bus').value) || 'BUS_01',
+        radiusMeters: radiusRaw > 0 ? radiusRaw : 0,
+      };
+    },
     onSystemConfig: updateSystemDisplay,
     onRoutesUpdate: function (routes) {
       latestRoutes = routes || latestRoutes;

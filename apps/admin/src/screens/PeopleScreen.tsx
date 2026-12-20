@@ -474,7 +474,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                 <Text style={styles.smallBtnNeutralText}>Details</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={d.active ? styles.smallBtnDanger : styles.smallBtnApprove}
+                style={d.active ? styles.smallBtnDeactivate : styles.smallBtnApprove}
                 disabled={isBusy}
                 onPress={async () => {
                   setTogglingUid(d.uid);
@@ -498,7 +498,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
               >
                 <Text
                   style={
-                    d.active ? styles.smallBtnDangerText : styles.smallBtnApproveText
+                    d.active ? styles.smallBtnDeactivateText : styles.smallBtnApproveText
                   }
                 >
                   {isBusy
@@ -611,7 +611,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                   name: '',
                   usn: '',
                   phone: '',
-                  branch: 'CSE',
+                  branch: JCE_BRANCHES[0],
                   semester: '1st',
                   preferredBusId: buses[0]?.busId || 'BUS_01',
                   email: '',
@@ -699,7 +699,7 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
               <Text style={styles.label}>USN / COLLEGE ID</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. 2JI23CS045"
+                placeholder="Enter student USN"
                 autoCapitalize="characters"
                 value={addingStudent?.usn || ''}
                 onChangeText={(v) =>
@@ -754,10 +754,10 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <Text style={styles.label}>COLLEGE EMAIL *</Text>
+              <Text style={styles.label}>EMAIL ADDRESS *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="student@jce.ac.in"
+                placeholder="Enter email address"
                 autoCapitalize="none"
                 keyboardType="email-address"
                 value={addingStudent?.email || ''}
@@ -1060,6 +1060,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: JCE_COLORS.dangerText,
+  },
+  smallBtnDeactivate: {
+    flex: 1,
+    backgroundColor: '#F97316',
+    borderWidth: 1,
+    borderColor: '#EA580C',
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.sm,
+    alignItems: 'center',
+  },
+  smallBtnDeactivateText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
   },
   smallBtnNeutral: {
     paddingHorizontal: 14,

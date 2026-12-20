@@ -18,6 +18,10 @@ class StudentMapApp {
         this.busesSearchQuery = "";
         this.routesSearchQuery = "";
         this.isFullScreenMap = false;
+        this.defaultRoutes = { ...((window.APP_CONFIG && window.APP_CONFIG.ROUTES) || {}) };
+        this.liveRoutesMap = {};
+        this.proximityAlertCooldown = {};
+        this.proximityWasInside = {};
 
         // Student's Local GPS Location State (100% Client-Side Only — Never sent to Firebase)
         this.studentLocation = null; // { latitude, longitude, accuracy, timestamp }
@@ -316,15 +320,14 @@ class StudentMapApp {
 
         // 2. Real-time /routes & /system listeners so Admin changes reflect immediately
         db.ref('routes').on('value', (snap) => {
-            if (snap && snap.exists()) {
-                window.APP_CONFIG.ROUTES = snap.val() || {};
-                this.renderBusList();
-                if (typeof this.renderRoutesDirectory === 'function') this.renderRoutesDirectory();
-                this.updateSelectedBusPanel();
-                this.updateRouteStopMarkers(this.selectedBusId);
-                if (window.studentPortal && window.studentPortal.onRoutesUpdate) {
-                    window.studentPortal.onRoutesUpdate(window.APP_CONFIG.ROUTES);
-                }
+            this.liveRoutesMap = (snap && snap.exists()) ? (snap.val() || {}) : {};
+            window.APP_CONFIG.ROUTES = this.getMergedRoutesMap();
+            this.renderBusList();
+            if (typeof this.renderRoutesDirectory === 'function') this.renderRoutesDirectory();
+            this.updateSelectedBusPanel();
+            this.updateRouteStopMarkers(this.selectedBusId);
+            if (window.studentPortal && window.studentPortal.onRoutesUpdate) {
+                window.studentPortal.onRoutesUpdate(window.APP_CONFIG.ROUTES);
             }
         });
 
@@ -413,11 +416,15 @@ class StudentMapApp {
             }
 
             this.busesWithDataCount = countWithData;
+            window.APP_CONFIG.ROUTES = this.getMergedRoutesMap();
             this.evaluateBusStatuses();
             this.renderBusList();
             if (typeof this.renderRoutesDirectory === 'function') this.renderRoutesDirectory();
             if (window.studentPortal && window.studentPortal.onBusesUpdate) {
                 window.studentPortal.onBusesUpdate(this.busData);
+            }
+            if (window.studentPortal && window.studentPortal.onRoutesUpdate) {
+                window.studentPortal.onRoutesUpdate(window.APP_CONFIG.ROUTES);
             }
             this.updateStatsBar();
             this.updateSelectedBusPanel();
@@ -607,6 +614,82 @@ class StudentMapApp {
                 console.log(`📡 [STUDENT RTDB DEBUG] BUS_01: ${status01.toUpperCase()} | Speed: ${b01.speed}km/h, Age: ${b01.timestamp ? Math.round((Date.now() - b01.timestamp) / 1000) + 's' : 'N/A'}`);
             }
         }
+        this.evaluateProximityAlerts();
+    }
+
+    getMergedRoutesMap() {
+        const merged = {};
+        const keySet = new Set([
+            ...Object.keys(this.busData || {}),
+            ...Object.keys(this.liveRoutesMap || {})
+        ]);
+        if (keySet.size === 0) {
+            Object.keys(this.defaultRoutes || {}).forEach(k => keySet.add(k));
+        }
+        Array.from(keySet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).forEach(busId => {
+            const liveR = (this.liveRoutesMap && this.liveRoutesMap[busId]) || {};
+            const bus = (this.busData && this.busData[busId]) || {};
+            const defR = (this.defaultRoutes && this.defaultRoutes[busId]) || {};
+            const liveStops = Array.isArray(liveR.stops) ? liveR.stops : [];
+            const defStops = Array.isArray(defR.stops) ? defR.stops : [];
+            merged[busId] = {
+                busId,
+                routeName: (liveR.routeName && String(liveR.routeName).trim()) ||
+                    (bus.route && !String(bus.route).includes('⇄') && String(bus.route).trim()) ||
+                    (defR.routeName && String(defR.routeName).trim()) ||
+                    busId,
+                stops: liveStops.length > 0 ? liveStops : defStops
+            };
+        });
+        return merged;
+    }
+
+    evaluateProximityAlerts() {
+        if (!this.studentLocation) return;
+        const cfg = window.studentPortal && typeof window.studentPortal.getAlertConfig === 'function'
+            ? window.studentPortal.getAlertConfig()
+            : { enabled: false, busId: this.selectedBusId, radiusMeters: 0 };
+        if (!cfg || !cfg.enabled || !cfg.radiusMeters || cfg.radiusMeters <= 0) return;
+
+        const targetId = cfg.busId || this.selectedBusId || 'BUS_01';
+        const bus = this.busData[targetId];
+        if (!bus || typeof bus.latitude !== 'number' || typeof bus.longitude !== 'number') return;
+
+        const status = this.getCalculatedStatus(bus);
+        if (status === 'offline') {
+            this.proximityWasInside[targetId] = false;
+            return;
+        }
+
+        const dist = this.calculateDistance(
+            this.studentLocation.latitude,
+            this.studentLocation.longitude,
+            bus.latitude,
+            bus.longitude
+        );
+        const inside = dist <= cfg.radiusMeters;
+        if (!inside) {
+            this.proximityWasInside[targetId] = false;
+            return;
+        }
+
+        const now = Date.now();
+        const lastAlertAt = this.proximityAlertCooldown[targetId] || 0;
+        const cooldownMs = 5 * 60 * 1000;
+        if (this.proximityWasInside[targetId] && (now - lastAlertAt) < cooldownMs) {
+            return;
+        }
+
+        this.proximityWasInside[targetId] = true;
+        this.proximityAlertCooldown[targetId] = now;
+        const label = bus.name || targetId.replace('_', ' ');
+        const msg = `${label} (${this.getBusRoute(targetId)}) is approx. ${this.formatDistance(dist)} away!`;
+        this.showLocationToast(`${label} Approaching`, msg, false);
+        try {
+            if ('Notification' in window && Notification.permission === 'granted') {
+                new Notification(`${label} is Approaching`, { body: msg, icon: 'assets/pwa-icon-192.png' });
+            }
+        } catch {}
     }
 
     /**
@@ -768,9 +851,9 @@ class StudentMapApp {
         const container = document.getElementById('routes-directory-list');
         const badge = document.getElementById('routes-directory-badge');
         if (!container) return;
-        const routesObj = (window.APP_CONFIG && window.APP_CONFIG.ROUTES) || {};
+        const routesObj = this.getMergedRoutesMap();
         const q = (this.routesSearchQuery || '').trim().toLowerCase();
-        const allList = Object.keys(routesObj).sort().map(k => ({ busId: k, ...routesObj[k] }));
+        const allList = Object.keys(routesObj).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map(k => ({ busId: k, ...routesObj[k] }));
         const list = q
             ? allList.filter(r => {
                 const stops = Array.isArray(r.stops) ? r.stops : [];
@@ -1087,6 +1170,12 @@ class StudentMapApp {
                 this.hasLocationPermission = false;
                 if (this.studentMarker && this.map) { this.map.removeLayer(this.studentMarker); this.studentMarker = null; }
                 if (this.studentAccuracyCircle && this.map) { this.map.removeLayer(this.studentAccuracyCircle); this.studentAccuracyCircle = null; }
+                const myLocBtn = document.getElementById('btn-my-location');
+                if (myLocBtn) {
+                    myLocBtn.classList.remove('active', 'locating');
+                    const lbl = myLocBtn.querySelector('.btn-action-label');
+                    if (lbl) lbl.textContent = 'Enable My Location';
+                }
                 disableLocBtn.classList.add('hidden');
                 this.updateLocationStatusPill('inactive', 'Location Off (Optional)');
                 this.updateSelectedBusProximity();
@@ -1650,6 +1739,20 @@ class StudentMapApp {
 
         if (updatedEl) {
             updatedEl.textContent = (bus.timestamp && bus.latitude !== null) ? this.formatRelativeTime(bus.timestamp) : '--';
+        }
+
+        const compassLabel = document.getElementById('compass-label-text');
+        const compassArrow = document.getElementById('compass-arrow-icon');
+        if (compassLabel) {
+            if (calculatedStatus !== 'offline' && typeof bus.heading === 'number' && !isNaN(bus.heading)) {
+                const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+                const idx = Math.round((((bus.heading % 360) + 360) % 360) / 45) % 8;
+                compassLabel.textContent = dirs[idx];
+                if (compassArrow) compassArrow.style.transform = `rotate(${Math.round(bus.heading)}deg)`;
+            } else {
+                compassLabel.textContent = 'N';
+                if (compassArrow) compassArrow.style.transform = 'rotate(0deg)';
+            }
         }
 
         // Render route pickup points timeline if configured for the selected bus

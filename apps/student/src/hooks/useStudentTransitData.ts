@@ -52,6 +52,7 @@ export function useStudentTransitData(
   const prevStatusRef = useRef<Record<string, BusFreshnessStatus>>({});
   const notifiedLiveRef = useRef<Record<string, boolean>>({});
   const notifiedNearbyRef = useRef<Record<string, boolean>>({});
+  const lastNearbyNotifiedAtRef = useRef<Record<string, number>>({});
 
   // Load cached routes initially so cold-start feels instant before live onValue arrives
   useEffect(() => {
@@ -206,14 +207,22 @@ export function useStudentTransitData(
       busStatus: nextStatus,
       radiusMeters: alertPrefs.radiusMeters,
       alreadyNotifiedNearby: Boolean(notifiedNearbyRef.current[alertPrefs.busId]),
+      lastNotifiedAt: lastNearbyNotifiedAtRef.current[alertPrefs.busId] || null,
+      nowMs,
     });
+
+    if (!prox.insideRadius && alertPrefs.radiusMeters > 0) {
+      // Allow a fresh alert if the bus moves away and approaches again later
+      notifiedNearbyRef.current[alertPrefs.busId] = false;
+    }
 
     if (prox.trigger && prox.distanceMeters !== null) {
       notifiedNearbyRef.current[alertPrefs.busId] = true;
+      lastNearbyNotifiedAtRef.current[alertPrefs.busId] = nowMs;
       Notifications.scheduleNotificationAsync({
         content: {
-          title: `${bus.name || bus.busId} is nearby`,
-          body: `Approx. ${formatDistance(prox.distanceMeters)} away on ${bus.route || 'your route'}.`,
+          title: `${bus.name || bus.busId} is Approaching!`,
+          body: `${bus.name || bus.busId} (${bus.route || 'your route'}) is ${formatDistance(prox.distanceMeters)} away.`,
         },
         trigger: null,
       }).catch(() => {});

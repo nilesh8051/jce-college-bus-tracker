@@ -118,7 +118,8 @@ test('Student-only PWA preserves APK parity, iOS support, Umami, and Makannavar 
   assert.equal(studentHtml.includes('buses-tab-search'), true);
   assert.equal(studentHtml.includes('routes-tab-search'), true);
   assert.equal(studentHtml.includes('btn-toggle-password'), true);
-  assert.equal(studentHtml.includes('value="EEE"'), true);
+  assert.equal(studentHtml.includes('value="EE"'), true);
+  assert.equal(studentHtml.includes('value="CV"'), true);
   assert.equal(studentHtml.includes('value="ISE"'), false);
   assert.equal(studentHtml.includes('value="OTHER"'), false);
   assert.equal(studentJs.includes('this.initStudentLocation();'), false);
@@ -143,5 +144,8 @@ test('Student-only PWA preserves APK parity, iOS support, Umami, and Makannavar 
   assert.equal(studentHtml.includes('apple-touch-icon.png'), true);
   assert.equal(studentHtml.includes('pwa-tab-routes'), true);
   assert.equal(studentHtml.includes('btn-pwa-back'), true);
-  assert.equal(studentHtml.includes('googletagmanager.com/gtag/js'), true);
+  assert.equal(studentHtml.includes('googletagmanager.com/gtm.js?id=G-PZ3DRYP6BP'), true);
+  assert.equal(indexHtml.includes('googletagmanager.com/gtm.js?id=G-PZ3DRYP6BP'), true);
+  assert.equal(studentHtml.includes('G-XXXXXXXXXX'), false);
+  assert.equal(indexHtml.includes('G-XXXXXXXXXX'), false);
 });

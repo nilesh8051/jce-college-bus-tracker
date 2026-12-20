@@ -10,15 +10,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import MapLibreGL from '@maplibre/maplibre-react-native';
 import {
+  buildAllBusRoutesMap,
   BusTelemetry,
-  DEFAULT_MAP_CENTER,
   DriverRegistrationStatus,
   formatRelativeTime,
   INITIAL_BUSES,
-  isValidCoordinate,
-  JCE_CAMPUS_COORDS,
   RouteDefinition,
   SystemConfig,
 } from '@jce/common-services';
@@ -37,8 +34,6 @@ import {
   JceButton,
 } from '@jce/shared-ui';
 import { useDriverCockpit } from '../hooks/useDriverCockpit';
-
-const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 interface DriverCockpitScreenProps {
   uid: string;
@@ -93,19 +88,27 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
     });
   }, [buses, lookup.profile?.busId]);
 
+  const mergedRoutesMap = useMemo(() => {
+    const busMap: Record<string, BusTelemetry> = {};
+    buses.forEach((b) => {
+      busMap[b.busId] = b;
+    });
+    return buildAllBusRoutesMap(busMap, routesMap);
+  }, [buses, routesMap]);
+
   const routeOptions = useMemo(
     () =>
-      Object.values(routesMap).sort((a, b) =>
+      Object.values(mergedRoutesMap).sort((a, b) =>
         a.busId.localeCompare(b.busId, undefined, { numeric: true })
       ),
-    [routesMap]
+    [mergedRoutesMap]
   );
 
   const [selectedBusId, setSelectedBusId] = useState(
     lookup.profile?.busId || authorizedBusIds[0] || ''
   );
   const [selectedRoute, setSelectedRoute] = useState(
-    lookup.route || (selectedBusId && routesMap[selectedBusId]?.routeName) || 'Assigned Route'
+    lookup.route || (selectedBusId && mergedRoutesMap[selectedBusId]?.routeName) || 'Assigned Route'
   );
   const [showBusPicker, setShowBusPicker] = useState(false);
   const [showRoutePicker, setShowRoutePicker] = useState(false);
@@ -128,13 +131,13 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   }, [lookup.profile, authorizedBusIds, selectedBusId]);
 
   useEffect(() => {
-    const rDef = selectedBusId ? routesMap[selectedBusId] : undefined;
+    const rDef = selectedBusId ? mergedRoutesMap[selectedBusId] : undefined;
     if (rDef?.routeName) {
       setSelectedRoute(rDef.routeName);
     } else if (lookup.route) {
       setSelectedRoute(lookup.route);
     }
-  }, [selectedBusId, routesMap, lookup.route]);
+  }, [selectedBusId, mergedRoutesMap, lookup.route]);
 
   const activeBusMeta = useMemo(
     () =>
@@ -148,11 +151,11 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
     'Fixed Fleet Plate';
 
   const activeRouteDef = useMemo(() => {
-    const bySelectedName = Object.values(routesMap).find(
+    const bySelectedName = Object.values(mergedRoutesMap).find(
       (r) => r.routeName === selectedRoute
     );
-    return bySelectedName || (selectedBusId ? routesMap[selectedBusId] : undefined);
-  }, [routesMap, selectedRoute, selectedBusId]);
+    return bySelectedName || (selectedBusId ? mergedRoutesMap[selectedBusId] : undefined);
+  }, [mergedRoutesMap, selectedRoute, selectedBusId]);
 
   const stopsList = useMemo(() => activeRouteDef?.stops || [], [activeRouteDef]);
 
@@ -161,19 +164,6 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
       setStartStopName(stopsList[0].name);
     }
   }, [stopsList, startStopName]);
-
-  const verifiedRouteStops = useMemo(
-    () =>
-      (activeRouteDef?.stops || []).filter((s) =>
-        isValidCoordinate(s.latitude, s.longitude)
-      ),
-    [activeRouteDef]
-  );
-
-  const previewCenter: [number, number] =
-    verifiedRouteStops.length > 0
-      ? [verifiedRouteStops[0].longitude as number, verifiedRouteStops[0].latitude as number]
-      : DEFAULT_MAP_CENTER;
 
   const cockpit = useDriverCockpit({
     uid,
@@ -463,43 +453,6 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
                 })}
               </ScrollView>
             </>
-          ) : null}
-
-          {!cockpit.isTracking ? (
-            <View style={styles.previewMapWrap}>
-              <MapLibreGL.MapView
-                style={styles.previewMap}
-                mapStyle={OPENFREEMAP_LIBERTY_STYLE}
-                logoEnabled={false}
-                attributionEnabled={false}
-              >
-                <MapLibreGL.Camera
-                  defaultSettings={{
-                    centerCoordinate: previewCenter,
-                    zoomLevel: 12.2,
-                  }}
-                />
-                <MapLibreGL.PointAnnotation
-                  id="preview-campus"
-                  coordinate={[JCE_CAMPUS_COORDS.longitude, JCE_CAMPUS_COORDS.latitude]}
-                >
-                  <View style={styles.previewCampusPin}>
-                    <Text style={styles.previewCampusText}>JCE</Text>
-                  </View>
-                </MapLibreGL.PointAnnotation>
-                {verifiedRouteStops.map((s) => (
-                  <MapLibreGL.PointAnnotation
-                    key={`prev-stop-${selectedBusId}-${s.order}`}
-                    id={`prev-stop-${selectedBusId}-${s.order}`}
-                    coordinate={[s.longitude as number, s.latitude as number]}
-                  >
-                    <View style={styles.previewStopPin}>
-                      <Text style={styles.previewStopText}>{s.order}</Text>
-                    </View>
-                  </MapLibreGL.PointAnnotation>
-                ))}
-              </MapLibreGL.MapView>
-            </View>
           ) : null}
         </View>
       ) : null}
@@ -1128,45 +1081,6 @@ const styles = StyleSheet.create({
   directionRow: {
     flexDirection: 'row',
     gap: 8,
-  },
-  previewMapWrap: {
-    height: 150,
-    borderRadius: JCE_RADII.md,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: JCE_COLORS.darkBorder,
-    marginTop: 4,
-  },
-  previewMap: {
-    flex: 1,
-  },
-  previewCampusPin: {
-    backgroundColor: JCE_COLORS.navy,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: JCE_RADII.full,
-    borderWidth: 1.5,
-    borderColor: JCE_COLORS.gold,
-  },
-  previewCampusText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: JCE_COLORS.gold,
-  },
-  previewStopPin: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: JCE_COLORS.blue,
-    borderWidth: 1.5,
-    borderColor: JCE_COLORS.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewStopText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: JCE_COLORS.white,
   },
   profileInput: {
     minHeight: 42,

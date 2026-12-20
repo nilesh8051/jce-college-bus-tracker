@@ -66,7 +66,7 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
   const [usn, setUsn] = useState(studentProfile?.usn || '');
   const [phone, setPhone] = useState(studentProfile?.phone || '');
   const [branch, setBranch] = useState(
-    studentProfile?.department || studentProfile?.branch || 'CSE'
+    studentProfile?.department || studentProfile?.branch || JCE_BRANCHES[0]
   );
   const [semester, setSemester] = useState(studentProfile?.semester || '1st');
   const [photoUrl, setPhotoUrl] = useState(studentProfile?.photoUrl || '');
@@ -91,10 +91,10 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
     setName(studentProfile.name || '');
     setUsn(studentProfile.usn || '');
     setPhone(studentProfile.phone || '');
-    const rawBranch = studentProfile.department || studentProfile.branch || 'CSE';
+    const rawBranch = studentProfile.department || studentProfile.branch || JCE_BRANCHES[0];
     const validBranch = (JCE_BRANCHES as readonly string[]).includes(rawBranch)
       ? rawBranch
-      : 'CSE';
+      : JCE_BRANCHES[0];
     setBranch(validBranch);
     setSemester(studentProfile.semester || '1st');
     setPhotoUrl(studentProfile.photoUrl || '');
@@ -151,6 +151,7 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
     try {
       const updates: Partial<StudentProfile> = {
         name: name.trim(),
+        usn: usn.trim().toUpperCase(),
         phone: phone.trim(),
         branch: branch.trim(),
         department: branch.trim(),
@@ -304,12 +305,12 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
 
             <View style={styles.twoColRow}>
               <View style={{ flex: 1, gap: 6 }}>
-                <Text style={styles.label}>USN (LOCKED)</Text>
+                <Text style={styles.label}>USN</Text>
                 <TextInput
-                  style={[styles.input, styles.inputLocked]}
+                  style={styles.input}
                   value={usn}
-                  editable={false}
-                  placeholder="e.g. 2JI23CS045"
+                  onChangeText={setUsn}
+                  placeholder="Enter your USN"
                   autoCapitalize="characters"
                 />
               </View>
@@ -456,7 +457,7 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
         <Text style={styles.sectionTitle}>LOCATION &amp; BUS ARRIVAL ALERTS</Text>
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.switchLabel}>Share My Local GPS</Text>
+            <Text style={styles.switchLabel}>My Location</Text>
             <Text style={styles.sectionSub}>
               Optional — stays on your phone only to compute bus proximity.
             </Text>
@@ -509,24 +510,60 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
           })}
         </ScrollView>
 
-        <Text style={styles.label}>PROXIMITY RADIUS</Text>
+        <Text style={styles.label}>PROXIMITY ALERT RADIUS</Text>
         <View style={styles.radiusRow}>
-          {[500, 1000, 2000].map((r) => {
-            const active = alertPrefs.radiusMeters === r;
+          {[
+            { value: 1000, label: '1 km' },
+            { value: 2000, label: '2 km' },
+            { value: 5000, label: '5 km' },
+            { value: 0, label: 'Not Needed / Off' },
+          ].map((opt) => {
+            const active =
+              opt.value === 0
+                ? !alertPrefs.enabled
+                : alertPrefs.enabled && alertPrefs.radiusMeters === opt.value;
             return (
               <TouchableOpacity
-                key={r}
-                onPress={() => {
-                  onUpdateAlertPrefs({ ...alertPrefs, radiusMeters: r });
+                key={opt.value}
+                onPress={async () => {
+                  if (opt.value === 0) {
+                    onUpdateAlertPrefs({ ...alertPrefs, enabled: false });
+                    if (studentProfile) {
+                      updateStudentProfile(studentProfile.uid, {
+                        alertEnabled: false,
+                      }).catch(() => {});
+                      onProfileSaved({ alertEnabled: false });
+                    }
+                    return;
+                  }
+                  const { status } = await Notifications.requestPermissionsAsync();
+                  if (status !== 'granted') {
+                    setFeedbackTone('error');
+                    setFeedback(
+                      'Notification permission denied. Enable notifications in Android Settings.'
+                    );
+                    return;
+                  }
+                  onUpdateAlertPrefs({
+                    ...alertPrefs,
+                    enabled: true,
+                    radiusMeters: opt.value,
+                  });
                   if (studentProfile) {
-                    updateStudentProfile(studentProfile.uid, { alertRadiusMeters: r }).catch(() => {});
-                    onProfileSaved({ alertRadiusMeters: r });
+                    updateStudentProfile(studentProfile.uid, {
+                      alertEnabled: true,
+                      alertRadiusMeters: opt.value,
+                    }).catch(() => {});
+                    onProfileSaved({
+                      alertEnabled: true,
+                      alertRadiusMeters: opt.value,
+                    });
                   }
                 }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {r < 1000 ? `${r} m` : `${r / 1000} km`}
+                  {opt.label}
                 </Text>
               </TouchableOpacity>
             );
@@ -606,35 +643,73 @@ export const ProfileAlertsScreen: React.FC<ProfileAlertsScreenProps> = ({
         </View>
       ) : null}
 
-      {/* Contact Us (Live Fleet Manager Phone & Email) */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>CONTACT FLEET MANAGER</Text>
-        <Text style={styles.sectionSub}>
-          Need help with passes, routes, or bus timings? Reach JCE Transport Desk directly.
-        </Text>
-        {systemConfig.adminContactPhone ? (
-          <JceButton
-            title={`Call ${systemConfig.adminContactPhone}`}
-            onPress={() =>
-              Linking.openURL(`tel:${systemConfig.adminContactPhone}`).catch(() => {})
-            }
-            variant="outline"
-          />
-        ) : null}
-        {systemConfig.adminContactEmail ? (
-          <JceButton
-            title={`Email ${systemConfig.adminContactEmail}`}
-            onPress={() =>
-              Linking.openURL(`mailto:${systemConfig.adminContactEmail}`).catch(() => {})
-            }
-            variant="outline"
-          />
-        ) : null}
-        {!systemConfig.adminContactPhone && !systemConfig.adminContactEmail ? (
+      {/* Contact Us (Live Fleet Manager Phone, WhatsApp & Email) */}
+      <View style={styles.contactCard}>
+        <View style={styles.contactHeader}>
+          <View style={styles.contactBadge}>
+            <Text style={styles.contactBadgeText}>JCE TRANSPORT DESK</Text>
+          </View>
+          <Text style={styles.contactTitle}>Contact Fleet Manager</Text>
+          <Text style={styles.contactSub}>
+            Need help with bus passes, routes, schedule updates, or live support?
+          </Text>
+        </View>
+
+        {systemConfig.adminContactPhone || systemConfig.adminContactEmail ? (
+          <>
+            <View style={styles.contactDetailsBox}>
+              {systemConfig.adminContactPhone ? (
+                <Text style={styles.contactDetailLine}>
+                  Mobile: {systemConfig.adminContactPhone}
+                </Text>
+              ) : null}
+              {systemConfig.adminContactEmail ? (
+                <Text style={styles.contactDetailLine}>
+                  Email: {systemConfig.adminContactEmail}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.contactActionsRow}>
+              {systemConfig.adminContactPhone ? (
+                <>
+                  <TouchableOpacity
+                    style={[styles.contactActionBtn, styles.contactCallBtn]}
+                    onPress={() =>
+                      Linking.openURL(`tel:${systemConfig.adminContactPhone}`).catch(() => {})
+                    }
+                  >
+                    <Text style={styles.contactCallText}>Call</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.contactActionBtn, styles.contactWaBtn]}
+                    onPress={() => {
+                      const digits = String(systemConfig.adminContactPhone).replace(/\D/g, '');
+                      const waNum = digits.length === 10 ? `91${digits}` : digits;
+                      Linking.openURL(`https://wa.me/${waNum}`).catch(() => {});
+                    }}
+                  >
+                    <Text style={styles.contactWaText}>WhatsApp</Text>
+                  </TouchableOpacity>
+                </>
+              ) : null}
+              {systemConfig.adminContactEmail ? (
+                <TouchableOpacity
+                  style={[styles.contactActionBtn, styles.contactMailBtn]}
+                  onPress={() =>
+                    Linking.openURL(`mailto:${systemConfig.adminContactEmail}`).catch(() => {})
+                  }
+                >
+                  <Text style={styles.contactMailText}>Email</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </>
+        ) : (
           <Text style={styles.sectionSub}>
             Contact details are managed dynamically by the Fleet Manager.
           </Text>
-        ) : null}
+        )}
       </View>
 
       <AboutDeveloperCard appLabel="JCE Student App" />
@@ -835,7 +910,95 @@ const styles = StyleSheet.create({
   },
   radiusRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
+  },
+  contactCard: {
+    backgroundColor: JCE_COLORS.white,
+    borderRadius: JCE_RADII.xl,
+    padding: JCE_SPACING.lg,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderStrong,
+    gap: 12,
+  },
+  contactHeader: {
+    gap: 4,
+  },
+  contactBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: JCE_COLORS.blueSubtle,
+    borderRadius: JCE_RADII.full,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    marginBottom: 2,
+  },
+  contactBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: JCE_COLORS.blue,
+    letterSpacing: 0.7,
+  },
+  contactTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: JCE_COLORS.navy,
+  },
+  contactSub: {
+    fontSize: 12,
+    color: JCE_COLORS.textMuted,
+    lineHeight: 18,
+  },
+  contactDetailsBox: {
+    backgroundColor: JCE_COLORS.bgPage,
+    borderRadius: JCE_RADII.md,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.borderLight,
+    padding: 12,
+    gap: 4,
+  },
+  contactDetailLine: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: JCE_COLORS.textPrimary,
+  },
+  contactActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  contactActionBtn: {
+    flex: 1,
+    minWidth: 92,
+    paddingVertical: 11,
+    borderRadius: JCE_RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contactCallBtn: {
+    backgroundColor: JCE_COLORS.navy,
+  },
+  contactCallText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.gold,
+  },
+  contactWaBtn: {
+    backgroundColor: '#16A34A',
+  },
+  contactWaText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  contactMailBtn: {
+    backgroundColor: JCE_COLORS.blueSubtle,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.blue,
+  },
+  contactMailText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.blue,
   },
   chip: {
     paddingHorizontal: 12,

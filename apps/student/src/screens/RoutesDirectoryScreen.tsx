@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import {
+  buildAllBusRoutesMap,
   BusTelemetry,
   getCalculatedBusStatus,
   RouteDefinition,
@@ -29,7 +30,12 @@ export const RoutesDirectoryScreen: React.FC<RoutesDirectoryScreenProps> = ({
   nowMs,
   onSelectBusAndOpenMap,
 }) => {
-  const sortedRoutes = Object.values(routesMap).sort((a, b) =>
+  const busMap: Record<string, BusTelemetry> = {};
+  buses.forEach((b) => {
+    busMap[b.busId] = b;
+  });
+  const allRoutesMap = buildAllBusRoutesMap(busMap, routesMap);
+  const sortedRoutes = Object.values(allRoutesMap).sort((a, b) =>
     a.busId.localeCompare(b.busId, undefined, { numeric: true })
   );
 

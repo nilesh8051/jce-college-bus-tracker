@@ -199,6 +199,9 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
         mapStyle={OPENFREEMAP_LIBERTY_STYLE}
         logoEnabled={false}
         attributionEnabled={true}
+        compassEnabled
+        compassViewPosition={3}
+        compassViewMargins={{ x: 12, y: 64 }}
         preferredFramesPerSecond={60}
         onDidFailLoadingMap={() => setMapError(true)}
         onRegionWillChange={(feature) => {
@@ -325,7 +328,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
             ]}
           />
           <Text style={styles.locPillText}>
-            {locationEnabled && studentCoords ? 'My GPS On' : 'My GPS Off'}
+            {locationEnabled && studentCoords ? 'Location On' : 'Location Off'}
           </Text>
         </View>
 
@@ -362,7 +365,7 @@ export const CampusLiveMap: React.FC<CampusLiveMapProps> = ({
           style={locationEnabled ? styles.controlBtn : styles.myLocBtn}
         >
           <Text style={locationEnabled ? styles.controlBtnText : styles.myLocBtnText}>
-            {locationEnabled ? 'GPS Off' : 'Enable My GPS'}
+            {locationEnabled ? 'Location Off' : 'Enable My Location'}
           </Text>
         </TouchableOpacity>
       </View>

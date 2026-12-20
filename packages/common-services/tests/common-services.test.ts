@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAllBusRoutesMap,
   buildBusTelemetryUpdate,
   buildCsvReport,
   calculateBearingDegrees,
@@ -332,9 +333,24 @@ test('sanitizeAnalyticsData enforces app separation and strips PII & GPS', () =>
   assert.equal(clean.name, undefined);
 });
 
-test('JCE_BRANCHES includes EEE and removes ISE and OTHER', () => {
-  assert.equal((JCE_BRANCHES as readonly string[]).includes('EEE'), true);
+test('JCE_BRANCHES includes CV..MCA and removes ISE and OTHER', () => {
+  assert.deepEqual([...JCE_BRANCHES], ['CV', 'ME', 'EE', 'EC', 'CS', 'AI & ML', 'MBA', 'MCA']);
   assert.equal((JCE_BRANCHES as readonly string[]).includes('ISE'), false);
   assert.equal((JCE_BRANCHES as readonly string[]).includes('OTHER'), false);
   assert.equal(JCE_SEMESTERS.length, 8);
+});
+
+test('buildAllBusRoutesMap includes all fleet buses even when /routes has only partial entries', () => {
+  const buses: Record<string, any> = {};
+  for (let i = 1; i <= 10; i++) {
+    const id = `BUS_${String(i).padStart(2, '0')}`;
+    buses[id] = { busId: id, route: INITIAL_ROUTES[id].routeName, status: 'offline' };
+  }
+  const merged = buildAllBusRoutesMap(buses, {
+    BUS_01: { busId: 'BUS_01', routeName: 'Custom M-Nagar', stops: [{ order: 1, name: 'Ramdev', latitude: null, longitude: null, coordinatesStatus: 'unconfigured' }] },
+  });
+  assert.equal(Object.keys(merged).length, 10);
+  assert.equal(merged.BUS_01.routeName, 'Custom M-Nagar');
+  assert.equal(merged.BUS_05.routeName, 'Vadagaon');
+  assert.ok(merged.BUS_10.stops.length > 0);
 });

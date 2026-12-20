@@ -6,12 +6,12 @@ export const JCE_CAMPUS_COORDS = {
 } as const;
 
 export const JCE_BRANCHES = [
-  'CSE',
-  'ECE',
-  'EEE',
-  'AIML',
+  'CV',
   'ME',
-  'CIVIL',
+  'EE',
+  'EC',
+  'CS',
+  'AI & ML',
   'MBA',
   'MCA',
 ] as const;

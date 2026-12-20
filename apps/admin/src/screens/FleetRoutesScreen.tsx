@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import {
+  buildAllBusRoutesMap,
   BusTelemetry,
   DriverProfile,
   JCE_CAMPUS_COORDS,
@@ -97,7 +98,15 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
 
-  const currentRoute: RouteDefinition = routesMap[selectedRouteBusId] || {
+  const mergedRoutesMap = useMemo(() => {
+    const busMap: Record<string, BusTelemetry> = {};
+    buses.forEach((b) => {
+      busMap[b.busId] = b;
+    });
+    return buildAllBusRoutesMap(busMap, routesMap);
+  }, [buses, routesMap]);
+
+  const currentRoute: RouteDefinition = mergedRoutesMap[selectedRouteBusId] || {
     busId: selectedRouteBusId,
     routeName:
       buses.find((b) => b.busId === selectedRouteBusId)?.route || 'Route',
@@ -201,7 +210,7 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
       [index, currentRoute.stops.length]
     );
 
-  const routeOptions = useMemo(() => Object.values(routesMap), [routesMap]);
+  const routeOptions = useMemo(() => Object.values(mergedRoutesMap), [mergedRoutesMap]);
   const approvedDrivers = useMemo(
     () => drivers.filter((d) => d.approvalStatus !== 'rejected'),
     [drivers]
@@ -503,10 +512,16 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                       <Text style={styles.smallBtnText}>Assign Driver &amp; Route</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={styles.smallBtnDanger}
+                      style={isActive ? styles.smallBtnDeactivate : styles.smallBtnApprove}
                       onPress={() => handleToggleBusActive(bus)}
                     >
-                      <Text style={styles.smallBtnDangerText}>
+                      <Text
+                        style={
+                          isActive
+                            ? styles.smallBtnDeactivateText
+                            : styles.smallBtnApproveText
+                        }
+                      >
                         {isActive ? 'Deactivate' : 'Reactivate'}
                       </Text>
                     </TouchableOpacity>
@@ -983,6 +998,34 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: JCE_COLORS.dangerText,
+  },
+  smallBtnDeactivate: {
+    flex: 1,
+    backgroundColor: '#F97316',
+    borderWidth: 1,
+    borderColor: '#EA580C',
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.sm,
+    alignItems: 'center',
+  },
+  smallBtnDeactivateText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  smallBtnApprove: {
+    flex: 1,
+    backgroundColor: JCE_COLORS.liveBg,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.live,
+    paddingVertical: 8,
+    borderRadius: JCE_RADII.sm,
+    alignItems: 'center',
+  },
+  smallBtnApproveText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: JCE_COLORS.liveText,
   },
   smallBtnRemove: {
     flex: 1,

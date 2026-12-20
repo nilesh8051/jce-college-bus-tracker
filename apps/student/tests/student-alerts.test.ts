@@ -65,4 +65,45 @@ test('shouldTriggerProximityAlert detects bus within radius and ignores offline 
     alreadyNotifiedNearby: false,
   });
   assert.equal(offlineBus.trigger, false);
+
+  const disabledRadius = shouldTriggerProximityAlert({
+    studentCoords: JCE_CAMPUS_COORDS,
+    bus: {
+      busId: 'BUS_01',
+      latitude: JCE_CAMPUS_COORDS.latitude,
+      longitude: JCE_CAMPUS_COORDS.longitude,
+      accuracy: 8,
+      speed: 20,
+      heading: 0,
+      timestamp: Date.now(),
+      status: 'live',
+      active: true,
+    },
+    busStatus: 'live',
+    radiusMeters: 0,
+    alreadyNotifiedNearby: false,
+  });
+  assert.equal(disabledRadius.trigger, false);
+
+  const cooledDown = shouldTriggerProximityAlert({
+    studentCoords: JCE_CAMPUS_COORDS,
+    bus: {
+      busId: 'BUS_01',
+      latitude: JCE_CAMPUS_COORDS.latitude,
+      longitude: JCE_CAMPUS_COORDS.longitude,
+      accuracy: 8,
+      speed: 20,
+      heading: 0,
+      timestamp: 1000_000,
+      status: 'live',
+      active: true,
+    },
+    busStatus: 'live',
+    radiusMeters: 2000,
+    alreadyNotifiedNearby: false,
+    lastNotifiedAt: 900_000,
+    nowMs: 1000_000,
+  });
+  assert.equal(cooledDown.insideRadius, true);
+  assert.equal(cooledDown.trigger, false);
 });
