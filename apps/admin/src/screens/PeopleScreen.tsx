@@ -12,16 +12,19 @@ import {
 import {
   BusTelemetry,
   DriverProfile,
+  JCE_BRANCHES,
+  JCE_SEMESTERS,
   StudentProfile,
   trackAppEvent,
 } from '@jce/common-services';
 import {
+  createStudentByAdmin,
+  deleteDriverRecordByAdmin,
+  deleteStudentRecordByAdmin,
   setDriverActiveStatus,
   setDriverApprovalStatus,
   setStudentActiveStatus,
   setStudentApprovalStatus,
-  upsertBusMetadata,
-  upsertDriverProfile,
 } from '@jce/firebase';
 import {
   EmptyState,
@@ -67,15 +70,15 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
     record: StudentProfile | DriverProfile;
   } | null>(null);
 
-  const [editingDriver, setEditingDriver] = useState<{
-    uid: string;
+  const [addingStudent, setAddingStudent] = useState<{
     name: string;
-    email: string;
+    usn: string;
     phone: string;
-    busId: string;
-    route: string;
-    authorizedRoutes: Record<string, boolean>;
-    active: boolean;
+    branch: string;
+    semester: string;
+    preferredBusId: string;
+    email: string;
+    password: string;
   } | null>(null);
 
   const matchesStatusFilter = (
@@ -129,60 +132,85 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
     (s) => s.approvalStatus !== 'pending'
   );
 
-  const handleSaveDriver = async () => {
-    if (!editingDriver) return;
-    if (!editingDriver.uid.trim() || !editingDriver.email.trim() || !editingDriver.busId) {
-      Alert.alert('Required Fields', 'Driver UID, Email, and Assigned Bus are required.');
+  const handleAddStudent = async () => {
+    if (!addingStudent) return;
+    if (
+      !addingStudent.name.trim() ||
+      !addingStudent.email.trim() ||
+      addingStudent.password.length < 6
+    ) {
+      Alert.alert(
+        'Required Fields',
+        'Student Name, College Email, and Password (min 6 characters) are required.'
+      );
       return;
     }
-
     setSaving(true);
     try {
-      const busObj = buses.find((b) => b.busId === editingDriver.busId);
-      const resolvedRoute = editingDriver.route.trim() || busObj?.route || '';
-
-      const finalAuthorized = {
-        ...editingDriver.authorizedRoutes,
-        [editingDriver.busId]: true,
-      };
-
-      await upsertDriverProfile({
-        uid: editingDriver.uid.trim(),
-        name: editingDriver.name.trim() || 'Driver',
-        email: editingDriver.email.trim().toLowerCase(),
-        phone: editingDriver.phone.trim(),
-        busId: editingDriver.busId,
-        route: resolvedRoute,
-        vehicleNumber: busObj?.vehicleNumber,
-        authorizedRoutes: finalAuthorized,
-        role: 'driver',
-        active: editingDriver.active,
-        approvalStatus: editingDriver.active ? 'approved' : 'pending',
+      const created = await createStudentByAdmin({
+        ...addingStudent,
+        adminUid,
       });
-
-      if (busObj) {
-        await upsertBusMetadata({
-          id: busObj.busId,
-          name: busObj.name || busObj.busId,
-          route: resolvedRoute || busObj.route || '',
-          driverName: editingDriver.name.trim() || busObj.driverName || 'Driver',
-          vehicleNumber: busObj.vehicleNumber || 'Pending',
-          active: busObj.active ?? true,
-        });
-      }
-
-      await onLogAction(
-        'DRIVER_ASSIGNED',
-        editingDriver.uid.trim(),
-        `Bus: ${editingDriver.busId} (${editingDriver.email})`
-      );
-      setEditingDriver(null);
-      setFeedback('Driver profile, approval & bus assignment updated.');
+      await onLogAction('STUDENT_CREATED', created.uid, `${created.name} (${created.email})`);
+      setFeedback(`Created & approved student account for ${created.name} (${created.email}).`);
+      setAddingStudent(null);
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      Alert.alert('Add Student Failed', (err as Error).message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDeleteStudent = (s: StudentProfile) => {
+    Alert.alert(
+      `Delete ${s.name}?`,
+      `This deletes /students/${s.uid} and revokes Firebase RTDB access immediately via /deletedUsers. (On Firebase Spark, full Auth UID purge requires an Admin SDK/Apps Script job.)`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Student',
+          style: 'destructive',
+          onPress: async () => {
+            setTogglingUid(s.uid);
+            try {
+              await deleteStudentRecordByAdmin(s.uid);
+              await onLogAction('STUDENT_DELETED', s.uid, `${s.name} (${s.email})`);
+              setFeedback(`Removed student ${s.name} (${s.email}) and revoked access.`);
+            } catch (err) {
+              Alert.alert('Delete Failed', (err as Error).message);
+            } finally {
+              setTogglingUid(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDeleteDriver = (d: DriverProfile) => {
+    Alert.alert(
+      `Delete Driver ${d.name}?`,
+      `This deletes /drivers/${d.uid} and revokes RTDB access immediately via /deletedUsers. (Full Auth UID deletion requires Admin SDK/Apps Script on Spark.)`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Driver',
+          style: 'destructive',
+          onPress: async () => {
+            setTogglingUid(d.uid);
+            try {
+              await deleteDriverRecordByAdmin(d.uid);
+              await onLogAction('DRIVER_DELETED', d.uid, `${d.name} (${d.email})`);
+              setFeedback(`Removed driver ${d.name} (${d.email}) and revoked access.`);
+            } catch (err) {
+              Alert.alert('Delete Failed', (err as Error).message);
+            } finally {
+              setTogglingUid(null);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const renderStudentCard = (s: StudentProfile) => {
@@ -321,6 +349,13 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
               </TouchableOpacity>
             </>
           )}
+          <TouchableOpacity
+            disabled={isBusy}
+            onPress={() => handleDeleteStudent(s)}
+            style={styles.smallBtnDanger}
+          >
+            <Text style={styles.smallBtnDangerText}>Delete</Text>
+          </TouchableOpacity>
         </View>
       </View>
     );
@@ -400,21 +435,10 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.smallBtn}
-                onPress={() =>
-                  setEditingDriver({
-                    uid: d.uid,
-                    name: d.name,
-                    email: d.email,
-                    phone: d.phone || '',
-                    busId: d.busId || 'BUS_01',
-                    route: d.route || '',
-                    authorizedRoutes: d.authorizedRoutes || { [d.busId || 'BUS_01']: true },
-                    active: true,
-                  })
-                }
+                style={styles.smallBtnNeutral}
+                onPress={() => setDetailUser({ kind: 'driver', record: d })}
               >
-                <Text style={styles.smallBtnText}>Assign Bus</Text>
+                <Text style={styles.smallBtnNeutralText}>Details</Text>
               </TouchableOpacity>
               {!isRejected ? (
                 <TouchableOpacity
@@ -433,26 +457,16 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                   <Text style={styles.smallBtnDangerText}>Reject</Text>
                 </TouchableOpacity>
               ) : null}
+              <TouchableOpacity
+                disabled={isBusy}
+                style={styles.smallBtnDanger}
+                onPress={() => handleDeleteDriver(d)}
+              >
+                <Text style={styles.smallBtnDangerText}>Delete</Text>
+              </TouchableOpacity>
             </>
           ) : (
             <>
-              <TouchableOpacity
-                style={styles.smallBtn}
-                onPress={() =>
-                  setEditingDriver({
-                    uid: d.uid,
-                    name: d.name,
-                    email: d.email,
-                    phone: d.phone || '',
-                    busId: d.busId || 'BUS_01',
-                    route: d.route || '',
-                    authorizedRoutes: d.authorizedRoutes || { [d.busId || 'BUS_01']: true },
-                    active: d.active,
-                  })
-                }
-              >
-                <Text style={styles.smallBtnText}>Reassign / Routes</Text>
-              </TouchableOpacity>
               <TouchableOpacity
                 style={styles.smallBtnNeutral}
                 onPress={() => setDetailUser({ kind: 'driver', record: d })}
@@ -493,6 +507,13 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
                     ? 'Deactivate'
                     : 'Activate'}
                 </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={isBusy}
+                style={styles.smallBtnDanger}
+                onPress={() => handleDeleteDriver(d)}
+              >
+                <Text style={styles.smallBtnDangerText}>Delete</Text>
               </TouchableOpacity>
             </>
           )}
@@ -583,6 +604,22 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
 
         {subTab === 'students' ? (
           <>
+            <JceButton
+              title="+ Add New Student Account"
+              onPress={() =>
+                setAddingStudent({
+                  name: '',
+                  usn: '',
+                  phone: '',
+                  branch: 'CSE',
+                  semester: '1st',
+                  preferredBusId: buses[0]?.busId || 'BUS_01',
+                  email: '',
+                  password: '',
+                })
+              }
+              variant="primary"
+            />
 
             {pendingStudents.length > 0 ? (
               <>
@@ -607,22 +644,9 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
           </>
         ) : (
           <>
-              <JceButton
-              title="+ Bind / Add Driver UID to Bus"
-              onPress={() => {
-                const defaultBus = buses[0]?.busId || 'BUS_01';
-                setEditingDriver({
-                  uid: '',
-                  name: '',
-                  email: '',
-                  phone: '',
-                  busId: defaultBus,
-                  route: buses[0]?.route || '',
-                  authorizedRoutes: { [defaultBus]: true },
-                  active: true,
-                });
-              }}
-              variant="primary"
+            <ErrorBanner
+              message="Driver approvals & account controls live here. Assign drivers & routes inside the FLEET tab."
+              tone="warning"
             />
 
             {pendingDrivers.length > 0 ? (
@@ -649,150 +673,119 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
         )}
       </ScrollView>
 
-      <Modal visible={Boolean(editingDriver)} animationType="slide" transparent>
+      {/* Add Student Modal (Uses Secondary App Instance — Keeps Admin Logged In) */}
+      <Modal visible={Boolean(addingStudent)} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <ScrollView
             contentContainerStyle={styles.modalScroll}
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.modalCard}>
-              <Text style={styles.name}>Driver Assignment</Text>
+              <Text style={styles.name}>Add Authorized Student</Text>
               <Text style={styles.hint}>
-                Assign or update a Driver Firebase UID and bind them to a fleet
-                bus.
+                Creates a pre-approved student account in Firebase Auth &amp; RTDB without
+                signing you out.
               </Text>
 
-              <Text style={styles.label}>FIREBASE AUTH UID</Text>
+              <Text style={styles.label}>FULL NAME *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Paste Driver UID"
-                value={editingDriver?.uid || ''}
+                placeholder="Student full name"
+                value={addingStudent?.name || ''}
                 onChangeText={(v) =>
-                  setEditingDriver((p) => (p ? { ...p, uid: v } : p))
+                  setAddingStudent((p) => (p ? { ...p, name: v } : p))
                 }
               />
-
-              <Text style={styles.label}>DRIVER NAME</Text>
+              <Text style={styles.label}>USN / COLLEGE ID</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Balu"
-                value={editingDriver?.name || ''}
+                placeholder="e.g. 2JI23CS045"
+                autoCapitalize="characters"
+                value={addingStudent?.usn || ''}
                 onChangeText={(v) =>
-                  setEditingDriver((p) => (p ? { ...p, name: v } : p))
+                  setAddingStudent((p) => (p ? { ...p, usn: v } : p))
                 }
               />
-
-              <Text style={styles.label}>DRIVER EMAIL</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="driver01@jce.ac.in"
-                autoCapitalize="none"
-                keyboardType="email-address"
-                value={editingDriver?.email || ''}
-                onChangeText={(v) =>
-                  setEditingDriver((p) => (p ? { ...p, email: v } : p))
-                }
-              />
-
               <Text style={styles.label}>MOBILE NUMBER</Text>
               <TextInput
                 style={styles.input}
                 placeholder="10-digit phone"
                 keyboardType="phone-pad"
-                value={editingDriver?.phone || ''}
+                value={addingStudent?.phone || ''}
                 onChangeText={(v) =>
-                  setEditingDriver((p) => (p ? { ...p, phone: v } : p))
+                  setAddingStudent((p) => (p ? { ...p, phone: v } : p))
                 }
               />
-
-              <Text style={styles.label}>ASSIGNED BUS</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipsRow}
-              >
-                {buses.map((b) => {
-                  const selected = editingDriver?.busId === b.busId;
-                  return (
-                    <TouchableOpacity
-                      key={b.busId}
-                      onPress={() =>
-                        setEditingDriver((p) =>
-                          p
-                            ? {
-                                ...p,
-                                busId: b.busId,
-                                route: b.route || p.route,
-                                authorizedRoutes: {
-                                  ...p.authorizedRoutes,
-                                  [b.busId]: true,
-                                },
-                              }
-                            : p
-                        )
-                      }
-                      style={[styles.chip, selected && styles.chipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          selected && styles.chipTextActive,
-                        ]}
-                      >
-                        {b.busId} ({b.route})
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+              <Text style={styles.label}>BRANCH</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+                {JCE_BRANCHES.map((b) => (
+                  <TouchableOpacity
+                    key={b}
+                    onPress={() => setAddingStudent((p) => (p ? { ...p, branch: b } : p))}
+                    style={[styles.chip, addingStudent?.branch === b && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, addingStudent?.branch === b && styles.chipTextActive]}>{b}</Text>
+                  </TouchableOpacity>
+                ))}
               </ScrollView>
-
-              <Text style={styles.label}>AUTHORIZED ROUTES FOR THIS DRIVER</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipsRow}
-              >
-                {buses.map((b) => {
-                  const allowed =
-                    Boolean(editingDriver?.authorizedRoutes?.[b.busId]) ||
-                    editingDriver?.busId === b.busId;
-                  return (
-                    <TouchableOpacity
-                      key={`auth-${b.busId}`}
-                      onPress={() =>
-                        setEditingDriver((p) => {
-                          if (!p) return p;
-                          if (b.busId === p.busId) return p;
-                          return {
-                            ...p,
-                            authorizedRoutes: {
-                              ...p.authorizedRoutes,
-                              [b.busId]: !Boolean(p.authorizedRoutes[b.busId]),
-                            },
-                          };
-                        })
-                      }
-                      style={[styles.chip, allowed && styles.chipActive]}
-                    >
-                      <Text style={[styles.chipText, allowed && styles.chipTextActive]}>
-                        {allowed ? '✓ ' : ''}
-                        {b.busId}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+              <Text style={styles.label}>SEMESTER</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+                {JCE_SEMESTERS.map((s) => (
+                  <TouchableOpacity
+                    key={s}
+                    onPress={() => setAddingStudent((p) => (p ? { ...p, semester: s } : p))}
+                    style={[styles.chip, addingStudent?.semester === s && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, addingStudent?.semester === s && styles.chipTextActive]}>{s}</Text>
+                  </TouchableOpacity>
+                ))}
               </ScrollView>
+              <Text style={styles.label}>PREFERRED BUS</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+                {buses.map((b) => (
+                  <TouchableOpacity
+                    key={b.busId}
+                    onPress={() => setAddingStudent((p) => (p ? { ...p, preferredBusId: b.busId } : p))}
+                    style={[styles.chip, addingStudent?.preferredBusId === b.busId && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, addingStudent?.preferredBusId === b.busId && styles.chipTextActive]}>
+                      {b.busId.replace('_', ' ')}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              <Text style={styles.label}>COLLEGE EMAIL *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="student@jce.ac.in"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={addingStudent?.email || ''}
+                onChangeText={(v) =>
+                  setAddingStudent((p) => (p ? { ...p, email: v } : p))
+                }
+              />
+              <Text style={styles.label}>INITIAL PASSWORD * (Min 6 chars)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Minimum 6 characters"
+                secureTextEntry
+                value={addingStudent?.password || ''}
+                onChangeText={(v) =>
+                  setAddingStudent((p) => (p ? { ...p, password: v } : p))
+                }
+              />
 
               <View style={styles.btnRow}>
                 <JceButton
                   title="Cancel"
-                  onPress={() => setEditingDriver(null)}
+                  onPress={() => setAddingStudent(null)}
                   variant="outline"
                   style={{ flex: 1 }}
                 />
                 <JceButton
-                  title="Save & Approve Driver"
-                  onPress={handleSaveDriver}
+                  title="Create Student"
+                  onPress={handleAddStudent}
                   loading={saving}
                   variant="primary"
                   style={{ flex: 1 }}

@@ -4,7 +4,7 @@ import {
   DriverRegistrationStatus,
   INITIAL_BUSES,
 } from '@jce/common-services';
-import { get, onValue, ref, set, update } from 'firebase/database';
+import { get, onValue, ref, remove, set, update } from 'firebase/database';
 import { createAuthAccount, signOutUser } from './authService';
 import { getFirebaseDb } from './client';
 
@@ -413,4 +413,17 @@ export async function setDriverApprovalStatus(
     payload.rejectedAt = now;
   }
   await update(ref(db, `drivers/${uid}`), payload);
+}
+
+/**
+ * Deletes a driver's RTDB record and revokes RTDB access via /deletedUsers/{uid}.
+ * Note: deleting the Firebase Auth UID itself requires Admin SDK / server script.
+ */
+export async function deleteDriverRecordByAdmin(uid: string): Promise<void> {
+  const db = getFirebaseDb();
+  await set(ref(db, `deletedUsers/${uid}`), {
+    role: 'driver',
+    deletedAt: Date.now(),
+  });
+  await remove(ref(db, `drivers/${uid}`));
 }

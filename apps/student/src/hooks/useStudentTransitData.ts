@@ -59,7 +59,10 @@ export function useStudentTransitData(
     AsyncStorage.getItem(ROUTES_CACHE_KEY)
       .then((cached) => {
         if (cached && active) {
-          setRoutesMap({ ...INITIAL_ROUTES, ...JSON.parse(cached) });
+          const parsed = JSON.parse(cached) as Record<string, RouteDefinition>;
+          if (parsed && Object.keys(parsed).length > 0) {
+            setRoutesMap(parsed);
+          }
         }
       })
       .catch(() => {});

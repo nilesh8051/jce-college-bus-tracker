@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { trackAppEvent, TripDirection } from '@jce/common-services';
 import {
+  checkActiveBusDriverConflict,
   completeTripRecord,
   FIREBASE_CONFIG,
   initFirebaseAuthForReactNative,
@@ -394,20 +395,21 @@ export function useDriverCockpit(driver: {
       setStatusError('Driver is not registered to a bus in Firebase /drivers.');
       return;
     }
-    if (
-      driver.authorizedBusIds &&
-      driver.authorizedBusIds.length > 0 &&
-      !driver.authorizedBusIds.includes(activeBusId)
-    ) {
-      setStatusError(`Route ${activeBusId} is not authorized for your driver profile.`);
-      return;
-    }
 
     const activeRoute = overrideRouteName?.trim() || driver.route || 'Assigned Route';
     setBusy(true);
     setStatusError(null);
 
     try {
+      const conflict = await checkActiveBusDriverConflict(activeBusId, driver.uid);
+      if (conflict.hasConflict) {
+        const msg = `${activeBusId.replace('_', ' ')} is already active with driver ${conflict.activeDriverName}. Duplicate live tracking is blocked.`;
+        setStatusError(msg);
+        Alert.alert('Bus Already Active', msg);
+        setBusy(false);
+        return;
+      }
+
       const ok = await ensurePermissions();
       if (!ok) {
         setBusy(false);
@@ -480,7 +482,7 @@ export function useDriverCockpit(driver: {
       }
 
       await activateKeepAwakeAsync('jce-driver-cockpit').catch(() => {});
-      trackAppEvent('driver', 'trip_started', '/cockpit', { busId: activeBusId });
+      trackAppEvent('driver', 'driver_trip_started', '/cockpit', { busId: activeBusId, route: activeRoute });
       setIsTracking(true);
     } catch (err) {
       setStatusError(
@@ -540,7 +542,7 @@ export function useDriverCockpit(driver: {
       setSnapshot(stoppedSnap);
       setSession(null);
       setIsTracking(false);
-      trackAppEvent('driver', 'trip_ended', '/cockpit');
+      trackAppEvent('driver', 'driver_trip_stopped', '/cockpit', { busId: activeSession?.busId || '' });
     } finally {
       setBusy(false);
     }

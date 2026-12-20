@@ -10,7 +10,7 @@
 
     <!-- Base & Student Stylesheets -->
     <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/student.css?v=20261217_4">
+    <link rel="stylesheet" href="css/student.css?v=20261220_1">
 
     <!-- PWA & iOS Standalone Configuration -->
     <meta name="theme-color" content="#0B152D">
@@ -27,8 +27,16 @@
     <!-- Official JCE Favicon -->
     <link rel="icon" type="image/png" href="assets/logo.png">
 
-    <!-- Umami Analytics -->
-    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d">
+    <!-- Umami Analytics (UMAMI_SCRIPT_URL / UMAMI_WEBSITE_ID) -->
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d"></script>
+
+    <!-- Google Analytics 4 (GA4) — Replace G-XXXXXXXXXX with your GA4 Measurement ID if different -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('config', 'G-XXXXXXXXXX');
     </script>
 </head>
 
@@ -47,8 +55,9 @@
     <!-- 1. HEADER (Matches Native Student BrandHeader) -->
     <header class="transit-top-header" role="banner">
         <div class="transit-header-inner">
-            <!-- Left: JCE Logo + Branding -->
-            <div class="transit-brand" aria-label="JCE Live Campus Transit">
+            <!-- Left: Visible iOS Back Button (shown on secondary views) + JCE Logo + Branding -->
+            <button type="button" id="btn-pwa-back" class="pwa-header-back-btn hidden" aria-label="Go Back">&larr;</button>
+            <div class="transit-brand" aria-label="JCE Live Campus Transit" style="flex:1;min-width:0;">
                 <img src="assets/logo.png" alt="JCE College Logo" class="transit-logo">
                 <div class="transit-brand-info">
                     <h1 class="transit-title">JCE COLLEGE BUS TRACKER</h1>
@@ -715,9 +724,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20261217_4"></script>
-    <script src="js/student.js?v=20261217_4"></script>
-    <script src="js/student-pwa-portal.js?v=20261217_4"></script>
+    <script src="js/firebase-config.js?v=20261220_1"></script>
+    <script src="js/student.js?v=20261220_1"></script>
+    <script src="js/student-pwa-portal.js?v=20261220_1"></script>
 </body>
 
 </html>

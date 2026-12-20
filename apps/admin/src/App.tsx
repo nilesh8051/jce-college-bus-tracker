@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
-import { AdminProfile, trackAppEvent } from '@jce/common-services';
+import { AdminProfile, registerGa4EventHandler, trackAppEvent } from '@jce/common-services';
 import {
   AdminVerificationResult,
   initFirebaseAuthForReactNative,
@@ -36,6 +36,17 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
   const pendingApprovals =
     data.students.filter((s) => s.approvalStatus === 'pending').length +
     data.drivers.filter((d) => d.approvalStatus === 'pending').length;
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab !== 'overview') {
+        setActiveTab('overview');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeTab]);
 
   return (
     <View style={styles.appContainer}>
@@ -69,10 +80,12 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
             buses={data.buses}
             drivers={data.drivers}
             students={data.students}
+            feedbackList={data.feedbackList}
             dailyAnalytics={data.dailyAnalytics}
             selectedDateKey={data.selectedDateKey}
             systemConfig={data.systemConfig}
             nowMs={data.nowMs}
+            onLogAction={data.logAction}
             onNavigateTab={setActiveTab}
           />
         ) : activeTab === 'map' ? (
@@ -159,6 +172,15 @@ export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
+    try {
+      const { getAnalytics, logEvent } = require('@react-native-firebase/analytics');
+      const analyticsInstance = getAnalytics();
+      registerGa4EventHandler((eventName, params) => {
+        Promise.resolve(logEvent(analyticsInstance, eventName, params)).catch(() => {});
+      });
+    } catch {
+      // Optional native GA4 falls back cleanly to Umami when google-services.json is absent
+    }
     trackAppEvent('admin', 'app_opened', '/app');
     const unsub = subscribeToAuthState(async (currentUser) => {
       setUser(currentUser);

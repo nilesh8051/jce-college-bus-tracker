@@ -118,6 +118,7 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
         'system',
         `${field}=${nextValue}`
       );
+      trackAppEvent('admin', 'admin_config_updated', '/system', { field });
       setFeedback(
         `Maintenance Mode ${nextValue ? 'ENABLED' : 'DISABLED'} live across Student & Driver apps.`
       );
@@ -148,6 +149,7 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
       await updateSystemConfig(updates);
       onUpdateSystemLocal({ ...systemConfig, ...updates, lastUpdated: Date.now() });
       await onLogAction('SYSTEM_CONFIG_UPDATED', 'system', 'Updated contact & feedback config');
+      trackAppEvent('admin', 'admin_config_updated', '/system', { section: 'system_config' });
       setFeedback('System configuration saved.');
     } catch (err) {
       Alert.alert('Save Failed', (err as Error).message);

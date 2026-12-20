@@ -19,6 +19,9 @@ import {
 } from '@jce/common-services';
 import {
   assignDriverToBus,
+  createBusNode,
+  deleteBusNode,
+  deleteRouteNode,
   setBusActiveState,
   upsertBusMetadata,
   upsertRoute,
@@ -75,6 +78,12 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
   } | null>(null);
   const [showRouteDropdown, setShowRouteDropdown] = useState(false);
   const [showDriverDropdown, setShowDriverDropdown] = useState(false);
+  const [addingBus, setAddingBus] = useState<{
+    id: string;
+    name: string;
+    vehicleNumber: string;
+    routeName: string;
+  } | null>(null);
 
   const [selectedRouteBusId, setSelectedRouteBusId] = useState(
     buses[0]?.busId || 'BUS_01'
@@ -244,6 +253,77 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
     }
   };
 
+  const handleAddNewBus = async () => {
+    if (!addingBus) return;
+    const cleanId = addingBus.id.trim().toUpperCase().replace(/\s+/g, '_');
+    const cleanName = addingBus.name.trim() || cleanId.replace('_', ' ');
+    const cleanRoute = addingBus.routeName.trim();
+    const cleanPlate = addingBus.vehicleNumber.trim() || 'Pending';
+    if (!cleanId || !cleanRoute) {
+      Alert.alert('Required Fields', 'Bus ID (e.g. BUS_11) and Route Name are required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await createBusNode({
+        id: cleanId,
+        name: cleanName,
+        route: cleanRoute,
+        driverName: 'Unassigned',
+        vehicleNumber: cleanPlate,
+        active: true,
+      });
+      await upsertRoute({
+        busId: cleanId,
+        routeName: cleanRoute,
+        stops: [
+          {
+            order: 1,
+            name: 'JAIN College Campus',
+            latitude: JCE_CAMPUS_COORDS.latitude,
+            longitude: JCE_CAMPUS_COORDS.longitude,
+            coordinatesStatus: 'verified',
+          },
+        ],
+      });
+      await onLogAction('BUS_ADDED', cleanId, `${cleanName} (${cleanRoute})`);
+      setAddingBus(null);
+      setFeedback(`Added ${cleanId} (${cleanRoute}) live across all apps.`);
+    } catch (err) {
+      Alert.alert('Add Bus Failed', (err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveBus = (busId: string) => {
+    Alert.alert(
+      `Remove ${busId}?`,
+      `This deletes ${busId} from /buses and its route from /routes. Students and drivers will update automatically.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove Bus',
+          style: 'destructive',
+          onPress: async () => {
+            setSaving(true);
+            try {
+              await deleteBusNode(busId);
+              await deleteRouteNode(busId).catch(() => {});
+              await onLogAction('BUS_REMOVED', busId, 'Deleted bus & route');
+              setEditingBus(null);
+              setFeedback(`Removed ${busId} from fleet.`);
+            } catch (err) {
+              Alert.alert('Remove Failed', (err as Error).message);
+            } finally {
+              setSaving(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleToggleBusActive = async (bus: BusTelemetry) => {
     try {
       const nextActive = bus.active === false;
@@ -346,8 +426,20 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
         {subTab === 'buses' ? (
           <>
             <ErrorBanner
-              message="Bus Numbers and Vehicle Registration Plates are fixed. Select a Bus below to assign a Registered Driver or Route from live Firebase options."
+              message="Manage the entire bus fleet here: add new buses, remove buses, or assign Registered Drivers and Routes."
               tone="warning"
+            />
+            <JceButton
+              title="+ Add New Bus to Fleet"
+              onPress={() =>
+                setAddingBus({
+                  id: `BUS_${String(buses.length + 1).padStart(2, '0')}`,
+                  name: `Bus ${String(buses.length + 1).padStart(2, '0')}`,
+                  vehicleNumber: '',
+                  routeName: '',
+                })
+              }
+              variant="primary"
             />
 
             {buses.map((bus) => {
@@ -417,6 +509,12 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
                       <Text style={styles.smallBtnDangerText}>
                         {isActive ? 'Deactivate' : 'Reactivate'}
                       </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.smallBtnDanger}
+                      onPress={() => handleRemoveBus(bus.busId)}
+                    >
+                      <Text style={styles.smallBtnDangerText}>Remove</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -650,6 +748,65 @@ export const FleetRoutesScreen: React.FC<FleetRoutesScreenProps> = ({
               variant="outline"
             />
           </View>
+        </View>
+      </Modal>
+
+      {/* Add New Bus Modal */}
+      <Modal visible={Boolean(addingBus)} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <ScrollView
+            contentContainerStyle={{ justifyContent: 'center', flexGrow: 1, padding: JCE_SPACING.lg }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.modalCard}>
+              <Text style={styles.busTitle}>Add New Bus to Fleet</Text>
+              <Text style={styles.label}>BUS ID * (e.g. BUS_11)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="BUS_11"
+                autoCapitalize="characters"
+                value={addingBus?.id || ''}
+                onChangeText={(v) => setAddingBus((p) => (p ? { ...p, id: v } : p))}
+              />
+              <Text style={styles.label}>BUS DISPLAY NAME *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Bus 11"
+                value={addingBus?.name || ''}
+                onChangeText={(v) => setAddingBus((p) => (p ? { ...p, name: v } : p))}
+              />
+              <Text style={styles.label}>VEHICLE NUMBER</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. KA 22 C 1234"
+                autoCapitalize="characters"
+                value={addingBus?.vehicleNumber || ''}
+                onChangeText={(v) => setAddingBus((p) => (p ? { ...p, vehicleNumber: v } : p))}
+              />
+              <Text style={styles.label}>ROUTE NAME *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. Tilakwadi"
+                value={addingBus?.routeName || ''}
+                onChangeText={(v) => setAddingBus((p) => (p ? { ...p, routeName: v } : p))}
+              />
+              <View style={styles.btnRow}>
+                <JceButton
+                  title="Cancel"
+                  onPress={() => setAddingBus(null)}
+                  variant="outline"
+                  style={{ flex: 1 }}
+                />
+                <JceButton
+                  title="Create Bus"
+                  onPress={handleAddNewBus}
+                  loading={saving}
+                  variant="primary"
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </View>
+          </ScrollView>
         </View>
       </Modal>
     </View>

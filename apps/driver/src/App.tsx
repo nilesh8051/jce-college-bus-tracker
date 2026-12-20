@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -8,6 +8,7 @@ import { User } from 'firebase/auth';
 import {
   BusTelemetry,
   INITIAL_ROUTES,
+  registerGa4EventHandler,
   RouteDefinition,
   SystemConfig,
   trackAppEvent,
@@ -57,6 +58,15 @@ export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
+    try {
+      const { getAnalytics, logEvent } = require('@react-native-firebase/analytics');
+      const analyticsInstance = getAnalytics();
+      registerGa4EventHandler((eventName, params) => {
+        Promise.resolve(logEvent(analyticsInstance, eventName, params)).catch(() => {});
+      });
+    } catch {
+      // Optional native GA4 falls back cleanly to Umami when google-services.json is absent
+    }
     trackAppEvent('driver', 'app_opened', '/app');
 
     let unsubDriver: (() => void) | null = null;
@@ -101,6 +111,17 @@ export default function App() {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab !== 'cockpit') {
+        setActiveTab('cockpit');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeTab]);
 
   const busesList = Object.values(busMap).sort((a, b) =>
     a.busId.localeCompare(b.busId, undefined, { numeric: true })

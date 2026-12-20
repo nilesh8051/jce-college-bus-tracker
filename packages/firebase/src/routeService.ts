@@ -1,15 +1,27 @@
 import { INITIAL_ROUTES, RouteDefinition } from '@jce/common-services';
-import { get, onValue, ref, set } from 'firebase/database';
+import { get, onValue, ref, remove, set } from 'firebase/database';
 import { getFirebaseDb } from './client';
 
+/**
+ * Returns live Firebase /routes directly when present (allowing Admin to add,
+ * edit, or delete routes cleanly), falling back to INITIAL_ROUTES only if
+ * /routes has never been initialized (null).
+ */
 export function mergeRoutesWithDefaults(
   rawRoutes: Record<string, RouteDefinition> | null
 ): Record<string, RouteDefinition> {
   if (!rawRoutes) return { ...INITIAL_ROUTES };
-  return {
-    ...INITIAL_ROUTES,
-    ...rawRoutes,
-  };
+  const liveRoutes: Record<string, RouteDefinition> = {};
+  Object.keys(rawRoutes).forEach((busId) => {
+    const r = rawRoutes[busId];
+    if (!r || !r.routeName) return;
+    liveRoutes[busId] = {
+      busId: r.busId || busId,
+      routeName: r.routeName,
+      stops: Array.isArray(r.stops) ? r.stops : [],
+    };
+  });
+  return liveRoutes;
 }
 
 /**
@@ -50,4 +62,9 @@ export function subscribeToRoutes(
 export async function upsertRoute(route: RouteDefinition): Promise<void> {
   const db = getFirebaseDb();
   await set(ref(db, `routes/${route.busId}`), route);
+}
+
+export async function deleteRouteNode(busId: string): Promise<void> {
+  const db = getFirebaseDb();
+  await remove(ref(db, `routes/${busId}`));
 }

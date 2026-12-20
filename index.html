@@ -22,7 +22,15 @@
     <link rel="icon" type="image/png" href="assets/pwa-icon-192.png">
 
     <!-- Umami Analytics -->
-    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d">
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="2acdfe33-08f4-457b-9ae2-9bbba2f98a4d"></script>
+
+    <!-- Google Analytics 4 (GA4) — Replace G-XXXXXXXXXX with your GA4 Measurement ID if different -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('config', 'G-XXXXXXXXXX');
     </script>
 </head>
 
@@ -232,7 +240,8 @@
                         <span class="portal-badge badge-blue">STUDENT APP &bull; IOS &amp; WEB</span>
                     </div>
                     <h3>STUDENT BUS TRACKER</h3>
-                    <p>Sign in with your approved JCE student account to track all 10 buses live, view stops, save favourite stops, and access your digital transit pass.</p>
+                    <p>Sign in with your approved JCE student account to track all 10 buses live, view stops, save
+                        favourite stops, and access your digital transit pass.</p>
                     <div class="portal-btn">
                         <span>Open Student App</span>
                         <span class="portal-arrow">➔</span>
@@ -255,7 +264,8 @@
                         <span class="portal-badge badge-gold">LIVE FLEET DIRECTORY</span>
                     </div>
                     <h3>CAMPUS BUS ROUTES</h3>
-                    <p>Browse live Belagavi campus routes synced directly from the JCE Fleet Manager, including bus status and stop coverage.</p>
+                    <p>Browse live Belagavi campus routes synced directly from the JCE Fleet Manager, including bus
+                        status and stop coverage.</p>
                     <div class="portal-btn">
                         <span>View Live Routes</span>
                         <span class="portal-arrow">➔</span>
@@ -907,7 +917,8 @@
             <div class="footer-bottom-row">
                 <p>&copy; 2026 Jain College of Engineering &bull; Belagavi.</p>
                 <div class="developer-credit-box">
-                    <p class="credit-main">Built for JCE. <span class="credit-highlight">Engineered by Nilesh Makannavar.</span>
+                    <p class="credit-main">Built for JCE. <span class="credit-highlight">Engineered by Nilesh
+                            Makannavar.</span>
                     </p>
                     <p class="credit-sub">Civil Engineering Student &bull; JCE Belagavi</p>
                 </div>
@@ -1069,57 +1080,63 @@
         }
 
         function initCampusRoutesLiveSync() {
-            // 1. Authoritative config synchronization
-            if (window.APP_CONFIG && Array.isArray(window.APP_CONFIG.BUSES)) {
-                window.APP_CONFIG.BUSES.forEach(cfg => {
-                    const card = document.querySelector(`.route-preview-card[data-bus-id="${cfg.id}"]`);
-                    if (card && cfg.route) {
-                        const nameEl = card.querySelector('.route-assigned-name');
-                        if (nameEl) {
-                            nameEl.textContent = cfg.route;
-                        }
-                    }
-                });
-            }
+            const grid = document.querySelector('.routes-preview-grid');
+            let liveBuses = {};
+            let liveRoutes = null;
 
-            // 2. Realtime Database dynamic listener
+            const renderHomeRoutes = () => {
+                if (!grid) return;
+                const routesObj = liveRoutes || (window.APP_CONFIG && window.APP_CONFIG.ROUTES) || {};
+                const keys = Object.keys(routesObj).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                if (keys.length === 0) return;
+
+                const now = Date.now();
+                const STALE_THRESHOLD_MS = 120000;
+
+                grid.innerHTML = keys.map((busId) => {
+                    const r = routesObj[busId] || {};
+                    const bus = liveBuses[busId] || {};
+                    const routeName = bus.route && !String(bus.route).includes('⇄')
+                        ? String(bus.route).trim()
+                        : (r.routeName || 'Assigned Route');
+                    const stops = Array.isArray(r.stops) ? r.stops : [];
+                    const isLive = bus.status === 'live' && typeof bus.timestamp === 'number' && (now - bus.timestamp < STALE_THRESHOLD_MS);
+                    const stopsHtml = stops.map((s, idx) =>
+                        `<span>${s.name}</span>${idx < stops.length - 1 ? '<span class="arrow">➔</span>' : ''}`
+                    ).join('');
+
+                    return `
+                        <div class="route-preview-card" data-bus-id="${busId}">
+                            <div class="route-card-top">
+                                <div class="route-card-header-left">
+                                    <span class="route-bus-badge">🚌 ${busId.replace('_', ' ')}</span>
+                                    <span class="route-card-sep">—</span>
+                                    <span class="route-assigned-name">${routeName}</span>
+                                </div>
+                                <span class="chip-status ${isLive ? 'live' : 'neutral'}">${isLive ? 'Active Route' : 'Assigned Route'}</span>
+                            </div>
+                            <div class="route-flow-diagram">${stopsHtml || '<span>Live Route Active</span>'}</div>
+                        </div>
+                    `;
+                }).join('');
+            };
+
+            renderHomeRoutes();
+
             if (typeof window.getDatabase !== 'function') return;
             const db = window.getDatabase();
             if (!db) return;
 
+            db.ref('routes').on('value', (snap) => {
+                if (snap && snap.exists()) {
+                    liveRoutes = snap.val() || {};
+                    renderHomeRoutes();
+                }
+            });
+
             db.ref('buses').on('value', (snapshot) => {
-                const data = snapshot.val();
-                if (!data) return;
-
-                const now = Date.now();
-                const STALE_THRESHOLD_MS = 120000; // 2 minutes
-
-                Object.keys(data).forEach(busId => {
-                    const bus = data[busId];
-                    if (!bus) return;
-
-                    const card = document.querySelector(`.route-preview-card[data-bus-id="${busId}"]`);
-                    if (!card) return;
-
-                    // Update assigned route name if dynamically specified in database and not an outdated placeholder
-                    if (bus.route && String(bus.route).trim() !== "" && !bus.route.includes("⇄")) {
-                        const nameEl = card.querySelector('.route-assigned-name');
-                        if (nameEl) nameEl.textContent = String(bus.route).trim();
-                    }
-
-                    // Check live status: status === 'live' and recent timestamp
-                    const chip = card.querySelector('.chip-status');
-                    if (chip) {
-                        const isLive = bus.status === 'live' && typeof bus.timestamp === 'number' && (now - bus.timestamp < STALE_THRESHOLD_MS);
-                        if (isLive) {
-                            chip.className = 'chip-status live';
-                            chip.textContent = 'Active Route';
-                        } else {
-                            chip.className = 'chip-status neutral';
-                            chip.textContent = 'Assigned Route';
-                        }
-                    }
-                });
+                liveBuses = snapshot.val() || {};
+                renderHomeRoutes();
             }, (error) => {
                 console.warn('[HOME] Realtime Database sync notice:', error.message);
             });

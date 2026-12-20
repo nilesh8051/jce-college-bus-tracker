@@ -317,8 +317,9 @@ class StudentMapApp {
         // 2. Real-time /routes & /system listeners so Admin changes reflect immediately
         db.ref('routes').on('value', (snap) => {
             if (snap && snap.exists()) {
-                window.APP_CONFIG.ROUTES = { ...(window.APP_CONFIG.ROUTES || {}), ...(snap.val() || {}) };
+                window.APP_CONFIG.ROUTES = snap.val() || {};
                 this.renderBusList();
+                if (typeof this.renderRoutesDirectory === 'function') this.renderRoutesDirectory();
                 this.updateSelectedBusPanel();
                 this.updateRouteStopMarkers(this.selectedBusId);
                 if (window.studentPortal && window.studentPortal.onRoutesUpdate) {
@@ -351,7 +352,18 @@ class StudentMapApp {
             let countWithData = 0;
 
             if (data) {
-                // Keep busData aligned with Firebase /buses so Admin updates/deletions sync immediately
+                // Prune any bus deleted by Admin from both busData and active map markers
+                Object.keys(this.busData).forEach(existingId => {
+                    if (!Object.prototype.hasOwnProperty.call(data, existingId)) {
+                        delete this.busData[existingId];
+                        if (this.markers[existingId]) {
+                            if (this.map) this.map.removeLayer(this.markers[existingId]);
+                            delete this.markers[existingId];
+                        }
+                    }
+                });
+
+                // Keep busData aligned with Firebase /buses so Admin additions/edits/deletions sync immediately
                 Object.keys(data).forEach(busId => {
                     const update = data[busId];
                     if (!update) return;
@@ -893,6 +905,9 @@ class StudentMapApp {
         if (panMap && window.studentPortal && window.studentPortal.switchTab) {
             window.studentPortal.switchTab('map');
         }
+        if (typeof window.trackPwaEvent === 'function') {
+            window.trackPwaEvent('bus_selected', { busId });
+        }
     }
 
     /**
@@ -965,6 +980,9 @@ class StudentMapApp {
         setTimeout(() => {
             if (this.map) {
                 this.map.invalidateSize();
+            }
+            if (window.studentPortal && typeof window.studentPortal.updateBackButton === 'function') {
+                window.studentPortal.updateBackButton();
             }
         }, 150);
     }

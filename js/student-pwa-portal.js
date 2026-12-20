@@ -24,6 +24,32 @@
     node.classList.toggle('hidden', !msg);
   }
 
+  function trackPwaEvent(eventName, params) {
+    const cleanParams = params || {};
+    try {
+      if (window.umami && typeof window.umami.track === 'function') {
+        window.umami.track(eventName, cleanParams);
+      }
+    } catch {}
+    try {
+      if (typeof window.gtag === 'function') {
+        window.gtag('event', eventName, cleanParams);
+      }
+    } catch {}
+  }
+  window.trackPwaEvent = trackPwaEvent;
+
+  function updateBackButtonVisibility() {
+    const backBtn = el('btn-pwa-back');
+    if (!backBtn) return;
+    const isFullMap = Boolean(window.studentApp && window.studentApp.isFullScreenMap);
+    const pendingBox = el('stu-pending-box');
+    const isPendingScreen = pendingBox && !pendingBox.classList.contains('hidden');
+    const isRegisterScreen = authMode === 'register' && !currentUser;
+    const isSecondaryTab = Boolean(currentUser && currentProfile && activeTab !== 'map');
+    backBtn.classList.toggle('hidden', !(isFullMap || isPendingScreen || isRegisterScreen || isSecondaryTab));
+  }
+
   function switchTab(tabName) {
     activeTab = tabName || 'map';
     const views = ['map', 'buses', 'routes', 'profile'];
@@ -37,6 +63,7 @@
     if (activeTab === 'map' && window.studentApp && window.studentApp.map) {
       setTimeout(() => window.studentApp.map.invalidateSize(), 120);
     }
+    updateBackButtonVisibility();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -258,6 +285,7 @@
     if (lockEl) lockEl.classList.add('hidden');
     if (mainEl) mainEl.classList.remove('hidden');
     if (navEl) navEl.classList.remove('hidden');
+    updateBackButtonVisibility();
     if (activeTab === 'map' && window.studentApp && window.studentApp.map) {
       setTimeout(() => window.studentApp.map.invalidateSize(), 150);
     }
@@ -392,6 +420,7 @@
     el('btn-stu-submit-auth').textContent = mode === 'login' ? 'SIGN IN TO TRACK BUSES' : 'SUBMIT REGISTRATION FOR APPROVAL';
     showNotice('stu-auth-error', '');
     showNotice('stu-auth-info', '');
+    updateBackButtonVisibility();
   }
 
   function setupAuthAndPortal() {
@@ -425,6 +454,31 @@
         switchTab(btn.getAttribute('data-pwa-tab'));
       });
     });
+
+    const pwaBackBtn = el('btn-pwa-back');
+    if (pwaBackBtn) {
+      pwaBackBtn.addEventListener('click', () => {
+        if (window.studentApp && window.studentApp.isFullScreenMap) {
+          window.studentApp.toggleFullScreenMap(false);
+          updateBackButtonVisibility();
+          return;
+        }
+        const pendingBox = el('stu-pending-box');
+        if (pendingBox && !pendingBox.classList.contains('hidden')) {
+          pendingBox.classList.add('hidden');
+          el('stu-auth-form-card').classList.remove('hidden');
+          setAuthTab('login');
+          return;
+        }
+        if (!currentUser && authMode === 'register') {
+          setAuthTab('login');
+          return;
+        }
+        if (activeTab !== 'map') {
+          switchTab('map');
+        }
+      });
+    }
 
     const profGpsToggle = el('toggle-prof-gps');
     if (profGpsToggle) {
@@ -675,6 +729,7 @@
         const merged = { ...(currentProfile || {}), ...patch };
         localStorage.setItem(`${CACHE_PREFIX}${currentUser.uid}`, JSON.stringify(merged));
         applyProfileToUi(merged);
+        trackPwaEvent('profile_updated', { busId: preferredBusId });
         showNotice('prof-notice', 'Profile & transit settings saved and synced to cloud.');
       } catch (err) {
         showNotice('prof-notice', `Save failed: ${err.message}`);
@@ -703,6 +758,7 @@
           createdAt: Date.now(),
         });
         el('issue-message').value = '';
+        trackPwaEvent('feedback_submitted', { category });
         showNotice('issue-notice', 'Issue submitted directly to the Fleet Manager.');
       } catch (err) {
         showNotice('issue-notice', `Submit failed: ${err.message}`);
@@ -743,6 +799,17 @@
           const lockBadge = el('stu-lock-badge');
 
           if (!p) {
+            db.ref(`deletedUsers/${user.uid}`).once('value').then((delSnap) => {
+              if (delSnap && delSnap.exists()) {
+                if (lockBadge) lockBadge.textContent = 'ACCOUNT REMOVED';
+                el('stu-lock-title').textContent = 'Account Removed by Admin';
+                el('stu-lock-msg').textContent = 'Your student account was removed by JCE Transport Administration. Contact Fleet Office for access.';
+                if (completeForm) completeForm.classList.add('hidden');
+                if (lockRefresh) lockRefresh.classList.add('hidden');
+                evaluateGateVisibility();
+                return;
+              }
+            }).catch(() => {});
             if (lockBadge) lockBadge.textContent = 'STUDENT REGISTRATION INCOMPLETE';
             el('stu-lock-title').textContent = 'Complete Student Registration';
             el('stu-lock-msg').textContent =
@@ -802,6 +869,7 @@
 
   window.studentPortal = {
     switchTab: switchTab,
+    updateBackButton: updateBackButtonVisibility,
     renderFavouriteStops: renderFavouriteStopsProfile,
     onSystemConfig: updateSystemDisplay,
     onRoutesUpdate: function (routes) {

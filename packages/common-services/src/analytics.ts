@@ -6,6 +6,17 @@ export const UMAMI_CONFIG = {
   websiteId: '2acdfe33-08f4-457b-9ae2-9bbba2f98a4d',
 } as const;
 
+type Ga4EventHandler = (
+  eventName: string,
+  params: Record<string, string | number | boolean>
+) => void | Promise<void>;
+
+let ga4Handler: Ga4EventHandler | null = null;
+
+export function registerGa4EventHandler(handler: Ga4EventHandler | null): void {
+  ga4Handler = handler;
+}
+
 const BLOCKED_PII_KEYS = new Set([
   'email',
   'password',
@@ -57,13 +68,17 @@ export async function trackAppEvent(
   screenPath: string,
   data?: Record<string, string | number | boolean | null | undefined>
 ): Promise<boolean> {
-  if (typeof fetch !== 'function') return false;
-
   const cleanEvent = String(eventName || 'event')
     .trim()
     .slice(0, 50);
   const safePath = screenPath.startsWith('/') ? screenPath : `/${screenPath}`;
   const cleanData = sanitizeAnalyticsData(appId, data);
+
+  if (ga4Handler) {
+    Promise.resolve(ga4Handler(cleanEvent, { ...cleanData, screen_path: safePath })).catch(() => {});
+  }
+
+  if (typeof fetch !== 'function') return false;
 
   try {
     const controller =

@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Alert,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,15 +12,19 @@ import {
   BusTelemetry,
   DailyBusAnalytics,
   DriverProfile,
+  FeedbackEntry,
   formatRelativeTime,
   getCalculatedBusStatus,
   StudentProfile,
   SystemConfig,
+  trackAppEvent,
 } from '@jce/common-services';
+import { resetTransientFleetStates } from '@jce/firebase';
 import {
   JCE_COLORS,
   JCE_RADII,
   JCE_SPACING,
+  JceButton,
   MetricCard,
   StatusChip,
 } from '@jce/shared-ui';
@@ -32,10 +38,12 @@ interface OverviewScreenProps {
   buses: BusTelemetry[];
   drivers: DriverProfile[];
   students: StudentProfile[];
+  feedbackList?: FeedbackEntry[];
   dailyAnalytics: DailyBusAnalytics[];
   selectedDateKey: string;
   systemConfig: SystemConfig;
   nowMs: number;
+  onLogAction: (action: string, target: string, details?: string) => Promise<void>;
   onNavigateTab: (tab: 'map' | 'fleet' | 'people' | 'system') => void;
 }
 
@@ -43,12 +51,17 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   buses,
   drivers,
   students,
+  feedbackList = [],
   dailyAnalytics,
   selectedDateKey,
   systemConfig,
   nowMs,
+  onLogAction,
   onNavigateTab,
 }) => {
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
   const counts = computeAdminOverviewCounts({
     buses,
     drivers,
@@ -59,6 +72,42 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   });
 
   const todaySummary = summarizeDailyAnalytics(dailyAnalytics);
+  const openFeedbackCount = feedbackList.filter((f) => f.status === 'open').length;
+  const liveActiveBuses = buses.filter(
+    (b) =>
+      getCalculatedBusStatus(
+        b,
+        nowMs,
+        systemConfig.liveThresholdMs,
+        systemConfig.staleThresholdMs
+      ) === 'live'
+  );
+  const activeDriversOnTrip = new Set(
+    liveActiveBuses.map((b) => b.driverUid).filter(Boolean)
+  ).size;
+  const idleBusesCount = Math.max(0, counts.totalBuses - counts.liveBuses);
+
+  const handleConfirmReset = async () => {
+    setResetting(true);
+    try {
+      await resetTransientFleetStates(buses.map((b) => b.busId));
+      await onLogAction(
+        'FLEET_TRANSIENT_RESET',
+        'buses',
+        `Reset ${buses.length} buses to offline/idle`
+      );
+      trackAppEvent('admin', 'fleet_transient_reset', '/overview');
+      setShowResetModal(false);
+      Alert.alert(
+        'Fleet States Reset',
+        'All live bus telemetry flags and stuck active trip states were cleared. Registered students, drivers, buses, and routes remain intact.'
+      );
+    } catch (err) {
+      Alert.alert('Reset Failed', (err as Error).message);
+    } finally {
+      setResetting(false);
+    }
+  };
   const pendingStudentCount = students.filter(
     (s) => s.approvalStatus === 'pending'
   ).length;
@@ -87,12 +136,20 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         </TouchableOpacity>
       ) : null}
 
-      <Text style={styles.sectionTitle}>FLEET &amp; USER OVERVIEW</Text>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionTitle}>REAL-TIME FLEET DASHBOARD</Text>
+        <TouchableOpacity
+          onPress={() => setShowResetModal(true)}
+          style={styles.resetPill}
+        >
+          <Text style={styles.resetPillText}>Reset Live State</Text>
+        </TouchableOpacity>
+      </View>
       <View style={styles.grid}>
         <MetricCard
           badge="TOTAL BUSES"
           value={counts.totalBuses}
-          subtext={`${counts.enabledBuses} enabled in fleet`}
+          subtext={`${counts.liveBuses} active • ${idleBusesCount} idle`}
           tone="navy"
         />
         <MetricCard
@@ -104,15 +161,41 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         <MetricCard
           badge="DRIVERS"
           value={counts.totalDrivers}
-          subtext={`${counts.activeDrivers} active accounts`}
+          subtext={`${activeDriversOnTrip || counts.liveBuses} on trip • ${counts.activeDrivers} approved`}
           tone="blue"
         />
         <MetricCard
-          badge="STUDENTS"
+          badge="STUDENTS & ISSUES"
           value={counts.totalStudents}
-          subtext={`${counts.activeStudents} active accounts`}
+          subtext={`${counts.activeStudents} active • ${openFeedbackCount} open issues`}
           tone="stale"
         />
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>
+          ACTIVE BUSES &amp; DRIVERS NOW ({liveActiveBuses.length})
+        </Text>
+        {liveActiveBuses.length === 0 ? (
+          <Text style={styles.cardSub}>
+            No buses currently broadcasting live GPS. All {counts.totalBuses} buses are idle/offline.
+          </Text>
+        ) : (
+          liveActiveBuses.map((b) => (
+            <View key={`active-${b.busId}`} style={styles.busRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.busTitle}>
+                  {b.name || b.busId} • {b.route || 'No Route'}
+                </Text>
+                <Text style={styles.busSub}>
+                  Driver: {b.driverName || b.driverEmail || 'Driver'} •{' '}
+                  {Math.round(b.speed || 0)} km/h
+                </Text>
+              </View>
+              <StatusChip status="live" compact />
+            </View>
+          ))
+        )}
       </View>
 
       <View style={styles.card}>
@@ -198,6 +281,34 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           );
         })}
       </View>
+
+      <Modal visible={showResetModal} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.cardTitle}>Reset Transient Fleet State?</Text>
+            <Text style={styles.cardSub}>
+              This safely marks all buses offline and clears stuck active driver/trip
+              telemetry flags in Firebase (/buses). Registered buses, routes, drivers,
+              and students will NOT be deleted.
+            </Text>
+            <View style={styles.modalBtnRow}>
+              <JceButton
+                title="Cancel"
+                onPress={() => setShowResetModal(false)}
+                variant="outline"
+                style={{ flex: 1 }}
+              />
+              <JceButton
+                title="Confirm Reset"
+                onPress={handleConfirmReset}
+                loading={resetting}
+                variant="danger"
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 };
@@ -323,5 +434,41 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: JCE_COLORS.white,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  resetPill: {
+    backgroundColor: JCE_COLORS.dangerBg,
+    borderWidth: 1,
+    borderColor: JCE_COLORS.danger,
+    borderRadius: JCE_RADII.full,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  resetPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: JCE_COLORS.dangerText,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(7, 14, 30, 0.65)',
+    justifyContent: 'center',
+    padding: JCE_SPACING.lg,
+  },
+  modalCard: {
+    backgroundColor: JCE_COLORS.white,
+    borderRadius: JCE_RADII.xl,
+    padding: JCE_SPACING.lg,
+    gap: 10,
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6,
   },
 });

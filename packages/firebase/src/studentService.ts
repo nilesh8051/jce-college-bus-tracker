@@ -1,7 +1,10 @@
 import { ApprovalStatus, StudentProfile } from '@jce/common-services';
-import { get, onValue, ref, set, update } from 'firebase/database';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { createUserWithEmailAndPassword, getAuth, signOut } from 'firebase/auth';
+import { get, onValue, ref, remove, set, update } from 'firebase/database';
 import { createAuthAccount, signOutUser } from './authService';
 import { getFirebaseAuth, getFirebaseDb } from './client';
+import { FIREBASE_CONFIG } from './config';
 
 export async function registerStudentAccount(input: {
   name: string;
@@ -296,4 +299,95 @@ export async function setStudentApprovalStatus(
       : {}),
     updatedAt: now,
   });
+}
+
+/**
+ * Admin helper to create a new student Auth account + RTDB record using a
+ * secondary Firebase App instance so the Admin stays signed in.
+ */
+export async function createStudentByAdmin(input: {
+  name: string;
+  email: string;
+  password: string;
+  usn?: string;
+  phone?: string;
+  branch?: string;
+  semester?: string;
+  preferredBusId?: string;
+  adminUid?: string;
+}): Promise<StudentProfile> {
+  const appName = `admin-student-creator-${Date.now()}`;
+  const secondaryApp = initializeApp(FIREBASE_CONFIG, appName);
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const cleanEmail = input.email.trim().toLowerCase();
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      cleanEmail,
+      input.password
+    );
+    const uid = cred.user.uid;
+    const now = Date.now();
+    const cleanDept = input.branch?.trim() || 'CSE';
+    const profile: StudentProfile = {
+      uid,
+      name: input.name.trim(),
+      email: cleanEmail,
+      usn: input.usn?.trim().toUpperCase() || '',
+      phone: input.phone?.trim() || '',
+      branch: cleanDept,
+      department: cleanDept,
+      semester: input.semester?.trim() || '1st',
+      preferredBusId: input.preferredBusId || 'BUS_01',
+      preferredStop: '',
+      role: 'student',
+      active: true,
+      approvalStatus: 'approved',
+      approvedBy: input.adminUid || '',
+      approvedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const db = getFirebaseDb();
+    await set(ref(db, `students/${uid}`), {
+      name: profile.name,
+      email: profile.email,
+      usn: profile.usn,
+      phone: profile.phone,
+      branch: profile.branch,
+      department: profile.department,
+      semester: profile.semester,
+      preferredBusId: profile.preferredBusId,
+      preferredStop: '',
+      alertEnabled: false,
+      alertRadiusMeters: 1000,
+      role: 'student',
+      active: true,
+      approvalStatus: 'approved',
+      approvedBy: profile.approvedBy,
+      approvedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await signOut(secondaryAuth).catch(() => {});
+    return profile;
+  } finally {
+    await deleteApp(secondaryApp).catch(() => {});
+  }
+}
+
+/**
+ * Deletes a student's RTDB profile and flags /deletedUsers/{uid} so
+ * security rules immediately revoke client read/write access on Spark.
+ * Full Firebase Auth UID deletion requires Admin SDK / Apps Script.
+ */
+export async function deleteStudentRecordByAdmin(uid: string): Promise<void> {
+  const db = getFirebaseDb();
+  await set(ref(db, `deletedUsers/${uid}`), {
+    role: 'student',
+    deletedAt: Date.now(),
+  });
+  await remove(ref(db, `students/${uid}`));
 }

@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { User } from 'firebase/auth';
-import { StudentProfile, trackAppEvent } from '@jce/common-services';
+import { registerGa4EventHandler, StudentProfile, trackAppEvent } from '@jce/common-services';
 import {
   fetchStudentProfile,
   initFirebaseAuthForReactNative,
@@ -66,6 +66,15 @@ export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
+    try {
+      const { getAnalytics, logEvent } = require('@react-native-firebase/analytics');
+      const analyticsInstance = getAnalytics();
+      registerGa4EventHandler((eventName, params) => {
+        Promise.resolve(logEvent(analyticsInstance, eventName, params)).catch(() => {});
+      });
+    } catch {
+      // Optional native GA4 falls back cleanly to Umami when google-services.json is absent
+    }
     trackAppEvent('student', 'app_opened', '/app');
 
     let unsubProfile: (() => void) | null = null;
@@ -167,10 +176,26 @@ export default function App() {
     }
   };
 
-  const handleSelectBusAndOpenMap = (busId: string) => {
+  const handleSelectBus = (busId: string) => {
     setSelectedBusId(busId);
+    trackAppEvent('student', 'bus_selected', '/map', { busId });
+  };
+
+  const handleSelectBusAndOpenMap = (busId: string) => {
+    handleSelectBus(busId);
     setActiveTab('map');
   };
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab !== 'map') {
+        setActiveTab('map');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeTab]);
 
   return (
     <AppErrorBoundary appName="JCE Bus Tracker">
@@ -323,7 +348,7 @@ export default function App() {
                   routesMap={transit.routesMap}
                   systemConfig={transit.systemConfig}
                   selectedBusId={selectedBusId}
-                  onSelectBus={setSelectedBusId}
+                  onSelectBus={handleSelectBus}
                   studentCoords={studentLoc.coords}
                   locationEnabled={studentLoc.isLocationEnabled}
                   locationDenied={studentLoc.permissionStatus === 'denied'}

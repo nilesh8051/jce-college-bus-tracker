@@ -3113,3 +3113,92 @@ html, body {
     border: 2px solid #F5A900;
     flex-shrink: 0;
 }
+
+/* iOS Back Arrow Button in Top Header */
+.pwa-header-back-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.1);
+    color: #FFFFFF;
+    font-size: 1.1rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    margin-right: 8px;
+    flex-shrink: 0;
+}
+.pwa-header-back-btn.hidden {
+    display: none !important;
+}
+
+/* Prevent horizontal overflow on all mobile & notched iOS devices */
+html, body, .student-app-layout {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+/* Responsive Desktop / Wide-Screen Layout */
+@media (min-width: 900px) {
+    .transit-header-inner,
+    .network-status-strip {
+        max-width: 1160px;
+        margin-left: auto;
+        margin-right: auto;
+        width: 100%;
+    }
+    .transit-main-container {
+        max-width: 1160px !important;
+        margin: 0 auto !important;
+        padding: 18px 24px 96px !important;
+    }
+    #pwa-tab-map {
+        display: grid;
+        grid-template-columns: 1.55fr 1fr;
+        gap: 16px;
+        align-items: start;
+    }
+    #pwa-tab-map .overview-section {
+        grid-column: 1 / -1;
+    }
+    #pwa-tab-map .metrics-grid-2x2 {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+    #pwa-tab-map .search-section,
+    #pwa-tab-map .location-feedback-toast {
+        grid-column: 1 / -1;
+    }
+    #pwa-tab-map .map-section-card {
+        margin-bottom: 0;
+    }
+    #pwa-tab-map .selected-bus-section {
+        margin-bottom: 0;
+    }
+    #pwa-tab-buses .bus-cards-container,
+    #pwa-tab-routes .bus-cards-container {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+    .pwa-portal-stack {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+    }
+    .pwa-pass-hero,
+    #btn-stu-signout {
+        grid-column: 1 / -1;
+    }
+    .mobile-bottom-navbar {
+        max-width: 540px;
+        left: 50% !important;
+        transform: translateX(-50%);
+        border-radius: 18px 18px 0 0;
+        border: 1px solid #E2E8F0;
+        box-shadow: 0 -4px 24px rgba(11, 21, 45, 0.14);
+    }
+}

@@ -27,6 +27,7 @@
     },
     "plugins": [
       "../../scripts/withStandaloneDebugApk",
+      "../../scripts/withOptionalRnFirebase",
       "@maplibre/maplibre-react-native",
       [
         "expo-location",

@@ -57,4 +57,7 @@ test('indexes are configured for queries to avoid unindexed scans', () => {
   assert.ok(rules.students.$uid.department['.write'].includes("approvalStatus').val() !== 'pending'"));
   assert.ok(rules.students.$uid.alertEnabled['.write'].includes("approvalStatus').val() !== 'rejected'"));
   assert.ok(rules.feedback && rules.feedback.$feedbackId['.write'].includes("status').val() === 'open'"));
+  assert.ok(rules.deletedUsers && rules.deletedUsers.$uid['.write'].includes('admins'));
+  assert.ok(rules.students.$uid['.read'].includes('deletedUsers'));
+  assert.ok(rules.buses.$busId['.write'].includes("driverUid').val() === auth.uid"));
 });

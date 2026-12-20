@@ -68,13 +68,14 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   );
 
   const busDropdownOptions = useMemo(() => {
-    const livePool =
+    const livePool: BusTelemetry[] =
       buses.length > 0
         ? buses
         : INITIAL_BUSES.map((b) => ({
             busId: b.id,
             name: b.name,
             route: b.route,
+            driverName: b.driverName,
             vehicleNumber: b.vehicleNumber,
             latitude: null,
             longitude: null,
@@ -84,13 +85,20 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
             timestamp: null,
             status: 'offline',
           }));
-    const filtered = livePool.filter((b) => authorizedBusIds.includes(b.busId));
-    return filtered.length > 0 ? filtered : livePool.filter((b) => b.busId === lookup.profile?.busId);
-  }, [buses, authorizedBusIds, lookup.profile?.busId]);
+    const defaultId = lookup.profile?.busId;
+    return [...livePool].sort((a, b) => {
+      if (a.busId === defaultId) return -1;
+      if (b.busId === defaultId) return 1;
+      return a.busId.localeCompare(b.busId, undefined, { numeric: true });
+    });
+  }, [buses, lookup.profile?.busId]);
 
   const routeOptions = useMemo(
-    () => Object.values(routesMap).filter((r) => authorizedBusIds.includes(r.busId)),
-    [routesMap, authorizedBusIds]
+    () =>
+      Object.values(routesMap).sort((a, b) =>
+        a.busId.localeCompare(b.busId, undefined, { numeric: true })
+      ),
+    [routesMap]
   );
 
   const [selectedBusId, setSelectedBusId] = useState(
@@ -111,7 +119,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
 
   useEffect(() => {
     const primaryId = lookup.profile?.busId || authorizedBusIds[0] || '';
-    if (primaryId && (!selectedBusId || !authorizedBusIds.includes(selectedBusId))) {
+    if (primaryId && !selectedBusId) {
       setSelectedBusId(primaryId);
     }
     setDriverName(lookup.profile?.name || '');
@@ -141,10 +149,10 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
 
   const activeRouteDef = useMemo(() => {
     const bySelectedName = Object.values(routesMap).find(
-      (r) => r.routeName === selectedRoute && authorizedBusIds.includes(r.busId)
+      (r) => r.routeName === selectedRoute
     );
     return bySelectedName || (selectedBusId ? routesMap[selectedBusId] : undefined);
-  }, [routesMap, selectedRoute, selectedBusId, authorizedBusIds]);
+  }, [routesMap, selectedRoute, selectedBusId]);
 
   const stopsList = useMemo(() => activeRouteDef?.stops || [], [activeRouteDef]);
 
@@ -369,16 +377,13 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
                         setShowBusPicker(false);
                       }}
                     >
-                      <Text
-                        style={[
-                          styles.pickerOptionTitle,
-                          selectedBusId === b.busId && styles.pickerOptionTitleActive,
-                        ]}
-                      >
-                        {b.name || b.busId} ({b.busId})
-                      </Text>
+                      <Text style={styles.pickerOptionTitle}>{b.name || b.busId} ({b.busId})</Text>
                       <Text style={styles.pickerOptionSub}>
+                        {b.busId === lookup.profile?.busId ? 'Admin Assigned Default • ' : ''}
                         Vehicle: {b.vehicleNumber || 'Fixed Plate'} • Route: {b.route || '--'}
+                        {b.status === 'live' && b.driverUid && b.driverUid !== uid
+                          ? ` • ACTIVE NOW (${b.driverName || 'Other Driver'})`
+                          : ''}
                       </Text>
                     </TouchableOpacity>
                   ))}

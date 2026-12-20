@@ -5,7 +5,7 @@ import {
   isValidCoordinate,
   JCE_CAMPUS_COORDS,
 } from '@jce/common-services';
-import { onValue, ref, remove, set, update } from 'firebase/database';
+import { onValue, ref, remove, set, update, get } from 'firebase/database';
 import { getFirebaseAuth, getFirebaseDb } from './client';
 import { FIREBASE_CONFIG } from './config';
 
@@ -217,4 +217,65 @@ export async function setBusActiveState(
 export async function deleteBusNode(busId: string): Promise<void> {
   const db = getFirebaseDb();
   await remove(ref(db, `buses/${busId}`));
+}
+
+/**
+ * Safely resets transient live-tracking flags across buses in /buses
+ * without deleting registered buses, routes, drivers, or students.
+ */
+export async function resetTransientFleetStates(busIds: string[]): Promise<void> {
+  const db = getFirebaseDb();
+  const now = Date.now();
+  await Promise.all(
+    busIds.map((busId) =>
+      update(ref(db, `buses/${busId}`), {
+        status: 'offline',
+        speed: 0,
+        driverUid: null,
+        driverEmail: null,
+        indoorTest: false,
+        isOfflineSync: false,
+        timestamp: now,
+      })
+    )
+  );
+}
+
+export interface ActiveBusDriverConflict {
+  hasConflict: boolean;
+  activeDriverName: string;
+  activeDriverUid: string | null;
+}
+
+/**
+ * Checks /buses/{busId} in RTDB before a driver starts tracking.
+ * Blocks duplicate tracking if another driver has an active fresh live trip on this bus.
+ */
+export async function checkActiveBusDriverConflict(
+  busId: string,
+  currentDriverUid: string,
+  staleThresholdMs: number = 120000
+): Promise<ActiveBusDriverConflict> {
+  const db = getFirebaseDb();
+  const snap = await get(ref(db, `buses/${busId}`));
+  if (!snap.exists()) {
+    return { hasConflict: false, activeDriverName: '', activeDriverUid: null };
+  }
+  const bus = snap.val() as Partial<BusTelemetry>;
+  const isFresh =
+    typeof bus.timestamp === 'number' &&
+    Date.now() - bus.timestamp <= staleThresholdMs;
+  if (
+    bus.status === 'live' &&
+    isFresh &&
+    bus.driverUid &&
+    bus.driverUid !== currentDriverUid
+  ) {
+    return {
+      hasConflict: true,
+      activeDriverName: bus.driverName || bus.driverEmail || 'Another driver',
+      activeDriverUid: bus.driverUid,
+    };
+  }
+  return { hasConflict: false, activeDriverName: '', activeDriverUid: null };
 }
