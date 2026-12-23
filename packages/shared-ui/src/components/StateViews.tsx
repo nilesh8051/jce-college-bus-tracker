@@ -45,6 +45,22 @@ export const ErrorBanner: React.FC<{
   </View>
 );
 
+export const OfflineBanner: React.FC<{
+  visible: boolean;
+  message?: string;
+}> = ({
+  visible,
+  message = 'No internet connection — please connect to the internet.',
+}) => {
+  if (!visible) return null;
+  return (
+    <View style={styles.offlineBanner} accessibilityRole="alert">
+      <View style={styles.offlineDot} />
+      <Text style={styles.offlineBannerText}>{message}</Text>
+    </View>
+  );
+};
+
 export const EmptyState: React.FC<{
   title: string;
   subtitle?: string;
@@ -126,5 +142,29 @@ const styles = StyleSheet.create({
     color: JCE_COLORS.white,
     fontSize: 12,
     fontWeight: '700',
+  },
+  offlineBanner: {
+    backgroundColor: '#991B1B',
+    borderBottomWidth: 1,
+    borderBottomColor: '#EF4444',
+    paddingHorizontal: JCE_SPACING.lg,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  offlineDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FCA5A5',
+  },
+  offlineBannerText: {
+    color: JCE_COLORS.white,
+    fontSize: 12,
+    fontWeight: '800',
+    textAlign: 'center',
+    flexShrink: 1,
   },
 });

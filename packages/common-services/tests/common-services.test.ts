@@ -7,7 +7,9 @@ import {
   calculateBearingDegrees,
   calculateDistanceMeters,
   calculatePathDistanceKm,
+  DEFAULT_RUSH_DRIVING_SETTINGS,
   evaluateGpsTransmission,
+  evaluateRushDrivingViolation,
   filterBusesByQuery,
   formatDistance,
   formatRelativeTime,
@@ -353,4 +355,40 @@ test('buildAllBusRoutesMap includes all fleet buses even when /routes has only p
   assert.equal(merged.BUS_01.routeName, 'Custom M-Nagar');
   assert.equal(merged.BUS_05.routeName, 'Vadagaon');
   assert.ok(merged.BUS_10.stops.length > 0);
+});
+
+test('evaluateRushDrivingViolation enforces speed limit, sudden accel/brake deltas, and cooldown', () => {
+  const settings = { ...DEFAULT_RUSH_DRIVING_SETTINGS, speedLimitKmh: 60, cooldownSeconds: 60 };
+  const over = evaluateRushDrivingViolation({
+    speedKmh: 72,
+    settings,
+    nowMs: 1_000_000,
+  });
+  assert.equal(over.triggered, true);
+  assert.equal(over.alertType, 'overspeed');
+
+  const cooled = evaluateRushDrivingViolation({
+    speedKmh: 75,
+    settings,
+    lastAlertTimestampMs: 970_000,
+    nowMs: 1_000_000,
+  });
+  assert.equal(cooled.triggered, false);
+
+  const disabled = evaluateRushDrivingViolation({
+    speedKmh: 90,
+    settings: { ...settings, enabled: false },
+    nowMs: 1_000_000,
+  });
+  assert.equal(disabled.triggered, false);
+
+  const suddenBrake = evaluateRushDrivingViolation({
+    speedKmh: 10,
+    previousSpeedKmh: 45,
+    elapsedSincePrevSec: 3,
+    settings,
+    nowMs: 1_000_000,
+  });
+  assert.equal(suddenBrake.triggered, true);
+  assert.equal(suddenBrake.alertType, 'harsh_brake');
 });

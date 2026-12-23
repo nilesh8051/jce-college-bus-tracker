@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -35,6 +36,7 @@ import {
   JCE_SPACING,
   JceButton,
   LoadingState,
+  OfflineBanner,
 } from '@jce/shared-ui';
 import { DriverAuthScreen } from './screens/DriverAuthScreen';
 import { DriverCockpitScreen } from './screens/DriverCockpitScreen';
@@ -54,6 +56,14 @@ export default function App() {
   const [nowMs, setNowMs] = useState(Date.now());
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(true);
+  const [isNetOnline, setIsNetOnline] = useState<boolean>(true);
+
+  useEffect(() => {
+    const netUnsub = NetInfo.addEventListener((state) => {
+      setIsNetOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+    });
+    return () => netUnsub();
+  }, []);
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -135,6 +145,7 @@ export default function App() {
       <SafeAreaProvider>
       <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
         <StatusBar style="light" />
+        <OfflineBanner visible={!isNetOnline} />
 
         {!authReady ? (
           <LoadingState message="Verifying driver credentials..." dark />

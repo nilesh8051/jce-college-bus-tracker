@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +21,7 @@ import {
   ErrorBanner,
   JCE_COLORS,
   LoadingState,
+  OfflineBanner,
 } from '@jce/shared-ui';
 import { useAdminDashboardData } from './hooks/useAdminDashboardData';
 import { AdminAuthScreen } from './screens/AdminAuthScreen';
@@ -28,14 +31,26 @@ import { OverviewScreen } from './screens/OverviewScreen';
 import { PeopleScreen } from './screens/PeopleScreen';
 import { SystemLogsScreen } from './screens/SystemLogsScreen';
 
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
 type AdminTab = 'overview' | 'map' | 'fleet' | 'people' | 'system';
 
 const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [systemInitialSubTab, setSystemInitialSubTab] = useState<'analytics' | 'alerts' | 'config'>('analytics');
   const data = useAdminDashboardData(admin);
   const pendingApprovals =
     data.students.filter((s) => s.approvalStatus === 'pending').length +
     data.drivers.filter((d) => d.approvalStatus === 'pending').length;
+  const unreadRushAlerts = data.rushAlerts.filter((a) => a.status === 'unread').length;
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -81,12 +96,17 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
             drivers={data.drivers}
             students={data.students}
             feedbackList={data.feedbackList}
+            rushAlerts={data.rushAlerts}
             dailyAnalytics={data.dailyAnalytics}
             selectedDateKey={data.selectedDateKey}
             systemConfig={data.systemConfig}
             nowMs={data.nowMs}
             onLogAction={data.logAction}
             onNavigateTab={setActiveTab}
+            onOpenRushAlerts={() => {
+              setSystemInitialSubTab('alerts');
+              setActiveTab('system');
+            }}
           />
         ) : activeTab === 'map' ? (
           <FleetMapScreen
@@ -121,10 +141,14 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
             auditLogs={data.auditLogs}
             feedbackList={data.feedbackList}
             systemConfig={data.systemConfig}
+            rushSettings={data.rushSettings}
+            rushAlerts={data.rushAlerts}
+            initialSubTab={systemInitialSubTab}
             selectedTripBusId={data.selectedTripBusId}
             onSelectTripBusId={data.setSelectedTripBusId}
             onRefreshTrips={() => data.refreshAnalyticsAndTrips()}
             onUpdateSystemLocal={data.setSystemConfig}
+            onUpdateRushSettingsLocal={data.setRushSettings}
             onLogAction={data.logAction}
           />
         )}
@@ -140,7 +164,10 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
               id: 'people',
               label: pendingApprovals > 0 ? `USERS (${pendingApprovals})` : 'USERS',
             },
-            { id: 'system', label: 'ANALYTICS' },
+            {
+              id: 'system',
+              label: unreadRushAlerts > 0 ? `ALERTS (${unreadRushAlerts})` : 'ANALYTICS',
+            },
           ] as const
         ).map((tab) => {
           const active = activeTab === tab.id;
@@ -168,9 +195,18 @@ export default function App() {
   const [adminCheck, setAdminCheck] = useState<AdminVerificationResult | null>(
     null
   );
+  const [isNetOnline, setIsNetOnline] = useState<boolean>(true);
+
+  useEffect(() => {
+    const netUnsub = NetInfo.addEventListener((state) => {
+      setIsNetOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+    });
+    return () => netUnsub();
+  }, []);
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
+    Notifications.requestPermissionsAsync().catch(() => {});
     initFirebaseAuthForReactNative(AsyncStorage);
     try {
       const { getAnalytics, logEvent } = require('@react-native-firebase/analytics');
@@ -200,6 +236,7 @@ export default function App() {
       <SafeAreaProvider>
       <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
+        <OfflineBanner visible={!isNetOnline} />
 
         {!authReady ? (
           <LoadingState message="Verifying Super Admin authorization..." />

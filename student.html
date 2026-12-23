@@ -17,7 +17,7 @@
 
     <!-- Base & Student Stylesheets -->
     <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/student.css?v=20261221_1">
+    <link rel="stylesheet" href="css/student.css?v=20261223_1">
 
     <!-- PWA & iOS Standalone Configuration -->
     <meta name="theme-color" content="#0B152D">
@@ -76,6 +76,11 @@
             <span id="pwa-last-synced" class="network-sync-time"></span>
         </div>
     </header>
+
+    <!-- Offline Mode Banner -->
+    <div id="pwa-offline-banner" class="pwa-offline-banner hidden" role="alert">
+        <span>⚠️ No internet connection — please connect to the internet.</span>
+    </div>
 
     <!-- Dynamic Campus Announcement Banner (Synced live from Admin /system) -->
     <div id="pwa-announcement-banner" class="pwa-announcement-banner hidden" role="status">
@@ -735,9 +740,9 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
     <!-- Application Scripts -->
-    <script src="js/firebase-config.js?v=20261221_1"></script>
-    <script src="js/student.js?v=20261221_1"></script>
-    <script src="js/student-pwa-portal.js?v=20261221_1"></script>
+    <script src="js/firebase-config.js?v=20261223_1"></script>
+    <script src="js/student.js?v=20261223_1"></script>
+    <script src="js/student-pwa-portal.js?v=20261223_1"></script>
 </body>
 
 </html>

@@ -61,3 +61,17 @@ test('indexes are configured for queries to avoid unindexed scans', () => {
   assert.ok(rules.students.$uid['.read'].includes('deletedUsers'));
   assert.ok(rules.buses.$busId['.write'].includes("driverUid').val() === auth.uid"));
 });
+
+test('rushDriving settings and alerts enforce admin-only reads/settings and approved-driver alert creation', () => {
+  assert.ok(rules.settings && rules.settings.rushDriving);
+  assert.match(rules.settings.rushDriving['.read'], /auth != null/);
+  assert.match(rules.settings.rushDriving['.write'], /admins.*active.*=== true/);
+
+  assert.ok(rules.alerts && rules.alerts.rushDriving);
+  assert.match(rules.alerts.rushDriving['.read'], /admins.*active.*=== true/);
+  assert.ok(Array.isArray(rules.alerts.rushDriving['.indexOn']));
+  const alertWrite = rules.alerts.rushDriving.$alertId['.write'];
+  assert.match(alertWrite, /drivers.*approvalStatus.*!== 'pending'/);
+  assert.match(alertWrite, /status.*=== 'unread'/);
+  assert.match(alertWrite, /!data\.exists\(\)/);
+});

@@ -6,8 +6,14 @@ export interface NativeDriverGpsConfig {
   tripId: string;
   routeName: string;
   driverUid: string;
+  driverName?: string;
   driverEmail: string;
   indoorTestMode: boolean;
+  rushEnabled?: boolean;
+  rushLimitKmh?: number;
+  rushCooldownSec?: number;
+  rushAccelDeltaKmh?: number;
+  rushBrakeDeltaKmh?: number;
   databaseUrl: string;
   apiKey: string;
   idToken: string;
@@ -42,6 +48,11 @@ interface JceDriverGpsNativeInterface {
     indoorTestMode?: boolean;
     idToken?: string;
     refreshToken?: string;
+    rushEnabled?: boolean;
+    rushLimitKmh?: number;
+    rushCooldownSec?: number;
+    rushAccelDeltaKmh?: number;
+    rushBrakeDeltaKmh?: number;
   }): Promise<boolean>;
   flushOfflineQueue(): Promise<boolean>;
   getSnapshot(): Promise<NativeDriverSnapshotPayload>;
@@ -110,6 +121,11 @@ export async function updateNativeDriverGpsOptions(options: {
   indoorTestMode?: boolean;
   idToken?: string;
   refreshToken?: string;
+  rushEnabled?: boolean;
+  rushLimitKmh?: number;
+  rushCooldownSec?: number;
+  rushAccelDeltaKmh?: number;
+  rushBrakeDeltaKmh?: number;
 }): Promise<void> {
   if (!nativeMod) return;
   await nativeMod.updateOptions(options);

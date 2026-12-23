@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  Linking,
   ScrollView,
   StyleSheet,
   Switch,
@@ -13,17 +14,24 @@ import {
   AuditLogEntry,
   BusTelemetry,
   DailyBusAnalytics,
+  DEFAULT_RUSH_DRIVING_SETTINGS,
   DriverProfile,
   FeedbackEntry,
   formatRelativeTime,
+  RushDrivingAlert,
+  RushDrivingSettings,
   StudentProfile,
   SystemConfig,
   trackAppEvent,
   TripRecord,
 } from '@jce/common-services';
 import {
+  clearAllRushDrivingAlerts,
+  deleteRushDrivingAlert,
+  markRushDrivingAlertRead,
   resolveFeedbackEntry,
   signOutUser,
+  updateRushDrivingSettings,
   updateSystemConfig,
 } from '@jce/firebase';
 import {
@@ -49,10 +57,14 @@ interface SystemLogsScreenProps {
   auditLogs: AuditLogEntry[];
   feedbackList: FeedbackEntry[];
   systemConfig: SystemConfig;
+  rushSettings?: RushDrivingSettings;
+  rushAlerts?: RushDrivingAlert[];
+  initialSubTab?: 'analytics' | 'alerts' | 'config';
   selectedTripBusId: string;
   onSelectTripBusId: (busId: string) => void;
   onRefreshTrips: () => Promise<void>;
   onUpdateSystemLocal: (next: SystemConfig) => void;
+  onUpdateRushSettingsLocal?: (next: RushDrivingSettings) => void;
   onLogAction: (action: string, target: string, details?: string) => Promise<void>;
 }
 
@@ -66,13 +78,24 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
   auditLogs,
   feedbackList,
   systemConfig,
+  rushSettings = DEFAULT_RUSH_DRIVING_SETTINGS,
+  rushAlerts = [],
+  initialSubTab = 'analytics',
   selectedTripBusId,
   onSelectTripBusId,
   onRefreshTrips,
   onUpdateSystemLocal,
+  onUpdateRushSettingsLocal,
   onLogAction,
 }) => {
-  const [subTab, setSubTab] = useState<'analytics' | 'trips' | 'feedback' | 'config' | 'logs'>('analytics');
+  const [subTab, setSubTab] = useState<'analytics' | 'alerts' | 'trips' | 'feedback' | 'config' | 'logs'>(initialSubTab);
+  const [rushEnabled, setRushEnabled] = useState(Boolean(rushSettings.enabled));
+  const [rushLimitStr, setRushLimitStr] = useState(String(rushSettings.speedLimitKmh || 60));
+  const [rushCooldownStr, setRushCooldownStr] = useState(String(rushSettings.cooldownSeconds || 60));
+  const [rushDeltaStr, setRushDeltaStr] = useState(
+    String(rushSettings.suddenAccelThresholdKmh ?? 25)
+  );
+  const [savingRush, setSavingRush] = useState(false);
   const [announcement, setAnnouncement] = useState(systemConfig.announcement || '');
   const [feedbackFormUrl, setFeedbackFormUrl] = useState(systemConfig.feedbackFormUrl || '');
   const [adminContactEmail, setAdminContactEmail] = useState(systemConfig.adminContactEmail || '');
@@ -98,6 +121,19 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
     setLiveSec(String(Math.round((systemConfig.liveThresholdMs || 30000) / 1000)));
     setStaleSec(String(Math.round((systemConfig.staleThresholdMs || 120000) / 1000)));
   }, [systemConfig]);
+
+  useEffect(() => {
+    setRushEnabled(Boolean(rushSettings.enabled));
+    setRushLimitStr(String(rushSettings.speedLimitKmh || 60));
+    setRushCooldownStr(String(rushSettings.cooldownSeconds || 60));
+    setRushDeltaStr(String(rushSettings.suddenAccelThresholdKmh ?? 25));
+  }, [rushSettings]);
+
+  useEffect(() => {
+    if (initialSubTab === 'alerts') {
+      setSubTab('alerts');
+    }
+  }, [initialSubTab]);
 
   const handleToggleSwitch = async (
     field: 'maintenanceMode',
@@ -158,7 +194,39 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
     }
   };
 
+  const handleSaveRushSettings = async () => {
+    const speedLimitKmh = Math.min(200, Math.max(10, Number(rushLimitStr) || 60));
+    const cooldownSeconds = Math.min(3600, Math.max(10, Number(rushCooldownStr) || 60));
+    const deltaKmh = Math.min(100, Math.max(5, Number(rushDeltaStr) || 25));
+    setSavingRush(true);
+    try {
+      const next: RushDrivingSettings = {
+        enabled: rushEnabled,
+        speedLimitKmh,
+        cooldownSeconds,
+        suddenAccelThresholdKmh: deltaKmh,
+        harshBrakeThresholdKmh: deltaKmh,
+        updatedAt: Date.now(),
+        updatedBy: adminUid,
+      };
+      await updateRushDrivingSettings(next);
+      onUpdateRushSettingsLocal?.(next);
+      await onLogAction(
+        'RUSH_DRIVING_LIMITS_UPDATED',
+        'settings/rushDriving',
+        `enabled=${rushEnabled}, limit=${speedLimitKmh} km/h, cooldown=${cooldownSeconds}s`
+      );
+      trackAppEvent('admin', 'rush_limits_updated', '/system', { speedLimitKmh });
+      setFeedback(`Safety limits updated: ${speedLimitKmh} km/h limit (${rushEnabled ? 'Active' : 'Disabled'}).`);
+    } catch (err) {
+      Alert.alert('Save Failed', (err as Error).message);
+    } finally {
+      setSavingRush(false);
+    }
+  };
+
   const openFeedbackCount = feedbackList.filter((f) => f.status === 'open').length;
+  const unreadAlertCount = rushAlerts.filter((a) => a.status === 'unread').length;
 
   return (
     <View style={styles.root}>
@@ -166,6 +234,10 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
         {(
           [
             { id: 'analytics', label: 'Stats' },
+            {
+              id: 'alerts',
+              label: unreadAlertCount > 0 ? `Alerts (${unreadAlertCount})` : 'Alerts',
+            },
             { id: 'trips', label: 'Trips' },
             {
               id: 'feedback',
@@ -205,6 +277,125 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
             onRefresh={onRefreshTrips}
             onLogAction={onLogAction}
           />
+        ) : subTab === 'alerts' ? (
+          <>
+            <View style={styles.card}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.cardTitle}>
+                  RUSH DRIVING ALERTS ({rushAlerts.length})
+                </Text>
+                {rushAlerts.length > 0 ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      Alert.alert(
+                        'Clear All Rush Driving Alerts?',
+                        'This deletes all recorded overspeed & harsh driving alerts.',
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Clear All',
+                            style: 'destructive',
+                            onPress: async () => {
+                              await clearAllRushDrivingAlerts();
+                              await onLogAction('RUSH_ALERTS_CLEARED', 'alerts/rushDriving');
+                              setFeedback('Cleared all rush driving alerts.');
+                            },
+                          },
+                        ]
+                      );
+                    }}
+                  >
+                    <Text style={[styles.refreshText, { color: JCE_COLORS.danger }]}>
+                      Clear All
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+              <Text style={styles.meta}>
+                Active Safety Limit: {rushSettings.speedLimitKmh} km/h • Cooldown: {rushSettings.cooldownSeconds}s • {rushSettings.enabled ? 'Monitoring Enabled' : 'Monitoring Paused'}
+              </Text>
+            </View>
+
+            {rushAlerts.length === 0 ? (
+              <EmptyState
+                title="No Rush Driving Alerts"
+                subtitle="Drivers are currently within configured campus speed limits."
+              />
+            ) : (
+              rushAlerts.map((alert) => {
+                const isUnread = alert.status === 'unread';
+                const hasCoords =
+                  typeof alert.lat === 'number' && typeof alert.lng === 'number';
+                return (
+                  <View
+                    key={alert.id}
+                    style={[
+                      styles.card,
+                      isUnread && {
+                        borderColor: JCE_COLORS.danger,
+                        borderLeftWidth: 4,
+                        backgroundColor: '#FEF2F2',
+                      },
+                    ]}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.cardTitle}>
+                        {alert.busId.replace('_', ' ')} • {alert.driverName}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.statusText,
+                          isUnread && { color: JCE_COLORS.danger },
+                        ]}
+                      >
+                        {isUnread ? 'UNREAD' : 'READ'}
+                      </Text>
+                    </View>
+                    <Text style={[styles.meta, { fontWeight: '800', color: JCE_COLORS.dangerText }]}>
+                      Speed: {alert.speedKmh} km/h vs Limit {alert.limitKmh} km/h (
+                      {(alert.alertType || 'overspeed').replace('_', ' ').toUpperCase()})
+                    </Text>
+                    <Text style={styles.time}>
+                      {new Date(alert.timestamp).toLocaleString()} ({formatRelativeTime(alert.timestamp)})
+                    </Text>
+                    <View style={[styles.rowGap, { marginTop: 4 }]}>
+                      {hasCoords ? (
+                        <JceButton
+                          title="Open Location"
+                          variant="outline"
+                          style={{ flex: 1 }}
+                          onPress={() =>
+                            Linking.openURL(
+                              `https://www.google.com/maps/search/?api=1&query=${alert.lat},${alert.lng}`
+                            ).catch(() => {})
+                          }
+                        />
+                      ) : null}
+                      {isUnread ? (
+                        <JceButton
+                          title="Mark Read"
+                          variant="primary"
+                          style={{ flex: 1 }}
+                          onPress={async () => {
+                            await markRushDrivingAlertRead(alert.id);
+                          }}
+                        />
+                      ) : (
+                        <JceButton
+                          title="Clear"
+                          variant="danger"
+                          style={{ flex: 1 }}
+                          onPress={async () => {
+                            await deleteRushDrivingAlert(alert.id);
+                          }}
+                        />
+                      )}
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </>
         ) : subTab === 'trips' ? (
           <>
             <ScrollView
@@ -321,6 +512,51 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
           )
         ) : subTab === 'config' ? (
           <>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>SAFETY &amp; RUSH DRIVING LIMITS</Text>
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Enable Rush Driving Alerts</Text>
+              <Switch
+                value={rushEnabled}
+                onValueChange={setRushEnabled}
+                trackColor={{ false: JCE_COLORS.borderStrong, true: JCE_COLORS.danger }}
+              />
+            </View>
+            <View style={styles.rowGap}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>SPEED LIMIT (KM/H)</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  value={rushLimitStr}
+                  onChangeText={setRushLimitStr}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>COOLDOWN (SEC)</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  value={rushCooldownStr}
+                  onChangeText={setRushCooldownStr}
+                />
+              </View>
+            </View>
+            <Text style={styles.label}>HARSH BRAKE / ACCEL DELTA (KM/H PER FIX)</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={rushDeltaStr}
+              onChangeText={setRushDeltaStr}
+            />
+            <JceButton
+              title="Save Safety Limits"
+              onPress={handleSaveRushSettings}
+              loading={savingRush}
+              variant="primary"
+            />
+          </View>
+
           <View style={styles.card}>
             <Text style={styles.cardTitle}>SYSTEM CONFIGURATION</Text>
 

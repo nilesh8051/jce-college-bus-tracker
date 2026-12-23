@@ -9,3 +9,4 @@ export * from './routeService';
 export * from './tripService';
 export * from './systemService';
 export * from './feedbackService';
+export * from './rushDrivingService';

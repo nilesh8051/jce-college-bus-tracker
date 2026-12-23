@@ -106,6 +106,23 @@
       ".write": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
       ".validate": "newData.hasChildren(['appName', 'version', 'lastUpdated'])"
     },
+    "settings": {
+      "rushDriving": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+        ".validate": "!newData.exists() || (newData.hasChildren(['enabled', 'speedLimitKmh', 'cooldownSeconds']) && newData.child('enabled').isBoolean() && newData.child('speedLimitKmh').isNumber() && newData.child('speedLimitKmh').val() >= 10 && newData.child('speedLimitKmh').val() <= 200 && newData.child('cooldownSeconds').isNumber() && newData.child('cooldownSeconds').val() >= 10 && newData.child('cooldownSeconds').val() <= 3600)"
+      }
+    },
+    "alerts": {
+      "rushDriving": {
+        ".read": "auth != null && root.child('admins').child(auth.uid).child('active').val() === true",
+        ".indexOn": ["timestamp", "status", "busId"],
+        "$alertId": {
+          ".write": "auth != null && !root.child('deletedUsers').child(auth.uid).exists() && (root.child('admins').child(auth.uid).child('active').val() === true || (!data.exists() && newData.exists() && root.child('drivers').child(auth.uid).child('active').val() !== false && root.child('drivers').child(auth.uid).child('approvalStatus').val() !== 'pending' && root.child('drivers').child(auth.uid).child('approvalStatus').val() !== 'rejected' && newData.child('status').val() === 'unread' && (!newData.hasChild('driverUid') || newData.child('driverUid').val() === auth.uid)))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['busId', 'driverName', 'speedKmh', 'limitKmh', 'timestamp', 'status']) && newData.child('busId').isString() && newData.child('driverName').isString() && newData.child('speedKmh').isNumber() && newData.child('speedKmh').val() >= 0 && newData.child('speedKmh').val() <= 250 && newData.child('limitKmh').isNumber() && newData.child('limitKmh').val() >= 10 && newData.child('limitKmh').val() <= 200 && newData.child('timestamp').isNumber() && (newData.child('status').val() === 'unread' || newData.child('status').val() === 'read'))"
+        }
+      }
+    },
     "$other": {
       ".read": false,
       ".write": false

@@ -1,5 +1,5 @@
 /* JCE College Bus Tracker — Student PWA Offline Shell Service Worker (Zero Cost) */
-const CACHE_NAME = 'jce-bus-student-pwa-v20261221_1';
+const CACHE_NAME = 'jce-bus-student-pwa-v20261223_1';
 const SHELL_ASSETS = [
   './',
   './index.html',

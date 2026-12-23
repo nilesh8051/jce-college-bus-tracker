@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useKeepAwake } from 'expo-keep-awake';
 import {
   buildAllBusRoutesMap,
   BusTelemetry,
@@ -56,6 +57,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   maintenanceMode = false,
   announcement = '',
 }) => {
+  useKeepAwake('jce-driver-cockpit-open');
   const isRegistered = lookup.registrationStatus === 'REGISTERED';
   const authorizedBusIds = useMemo(
     () => getAuthorizedBusIdsForDriver(lookup.profile),
@@ -168,6 +170,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   const cockpit = useDriverCockpit({
     uid,
     email,
+    name: lookup.profile?.name || null,
     busId: selectedBusId || lookup.profile?.busId || null,
     authorizedBusIds,
     route: selectedRoute,
@@ -543,6 +546,14 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
       </View>
 
       {/* Live Telemetry HUD */}
+      {cockpit.rushSettings.enabled &&
+      cockpit.snapshot.lastSpeedKmh > cockpit.rushSettings.speedLimitKmh ? (
+        <ErrorBanner
+          message={`RUSH DRIVING ALERT: ${cockpit.snapshot.lastSpeedKmh} km/h exceeds campus safety limit (${cockpit.rushSettings.speedLimitKmh} km/h). Admin has been notified.`}
+          tone="error"
+        />
+      ) : null}
+
       <View style={styles.hudCard}>
         <View style={styles.hudHeader}>
           <Text style={styles.hudTitle}>LIVE TELEMETRY HUD</Text>
@@ -550,6 +561,11 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
             {cockpit.snapshot.transmissionState}
           </Text>
         </View>
+        {cockpit.rushSettings.enabled ? (
+          <Text style={{ fontSize: 11, color: JCE_COLORS.darkMuted, fontWeight: '700' }}>
+            Safety Speed Limit: {cockpit.rushSettings.speedLimitKmh} km/h • Lock-Screen WakeLock Active
+          </Text>
+        ) : null}
 
         <View style={styles.hudGrid}>
           <View style={styles.hudCell}>

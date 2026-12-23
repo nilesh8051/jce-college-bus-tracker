@@ -484,6 +484,15 @@
     }
 
     initServiceWorkerAndInstall();
+    const syncPwaOfflineBanner = () => {
+      const offBanner = el('pwa-offline-banner');
+      if (offBanner) {
+        offBanner.classList.toggle('hidden', navigator.onLine !== false);
+      }
+    };
+    syncPwaOfflineBanner();
+    window.addEventListener('online', syncPwaOfflineBanner);
+    window.addEventListener('offline', syncPwaOfflineBanner);
     populateBusDropdown('reg-bus', 'BUS_01');
     populateBusDropdown('comp-bus', 'BUS_01');
     populateBusDropdown('prof-bus', 'BUS_01');

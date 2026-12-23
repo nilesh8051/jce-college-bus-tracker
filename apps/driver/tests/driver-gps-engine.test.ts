@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   JCE_CAMPUS_COORDS,
   MemoryQueueStorage,
@@ -182,4 +184,27 @@ test('processIncomingGpsFix falls back to offline queue if Firebase write throws
   });
   assert.equal(flushed.flushedCount, 1);
   assert.equal(await queue.count(), 0);
+});
+
+test('native GPS service plugin enforces WakeLock, START_STICKY, dual provider, and rush driving alerts', () => {
+  const rootDir = path.resolve(__dirname, '../../../..');
+  const pluginSrc = fs.readFileSync(
+    path.join(rootDir, 'scripts/withDriverNativeGpsService.js'),
+    'utf8'
+  );
+  assert.ok(pluginSrc.includes('PARTIAL_WAKE_LOCK'));
+  assert.ok(pluginSrc.includes('return START_STICKY'));
+  assert.ok(pluginSrc.includes("'android:foregroundServiceType': 'location'"));
+  assert.ok(pluginSrc.includes('android.permission.WAKE_LOCK'));
+  assert.ok(pluginSrc.includes('android.permission.FOREGROUND_SERVICE_LOCATION'));
+  assert.ok(pluginSrc.includes('android.permission.ACCESS_BACKGROUND_LOCATION'));
+  assert.ok(pluginSrc.includes('LocationManager.GPS_PROVIDER'));
+  assert.ok(pluginSrc.includes('evaluateAndReportRushDriving'));
+  assert.ok(pluginSrc.includes('/alerts/rushDriving/'));
+  assert.ok(pluginSrc.includes('/settings/rushDriving.json'));
+
+  const driverPkg = JSON.parse(
+    fs.readFileSync(path.join(rootDir, 'apps/driver/package.json'), 'utf8')
+  );
+  assert.ok(driverPkg.expo.autolinking.exclude.includes('expo-dev-client'));
 });

@@ -21,7 +21,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -123,6 +126,8 @@ class JceDriverGpsService : Service() {
   }
 
   private lateinit var fusedClient: FusedLocationProviderClient
+  private var locationManager: LocationManager? = null
+  private var lmListener: LocationListener? = null
   private var looperThread: HandlerThread? = null
   private val workerExecutor = Executors.newSingleThreadExecutor()
   private var watchdogExecutor: ScheduledExecutorService? = null
@@ -132,6 +137,16 @@ class JceDriverGpsService : Service() {
   override fun onCreate() {
     super.onCreate()
     fusedClient = LocationServices.getFusedLocationProviderClient(this)
+    locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    // Keep foreground GPS service alive even if driver swipes app from Recents
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    if (prefs.getBoolean("isTracking", false)) {
+      acquireCpuWakeLock()
+    }
+    super.onTaskRemoved(rootIntent)
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -165,6 +180,21 @@ class JceDriverGpsService : Service() {
       if (!newRefresh.isNullOrEmpty()) {
         editor.putString("refreshToken", newRefresh)
       }
+      if (intent.hasExtra("rushEnabled")) {
+        editor.putBoolean("rushEnabled", intent.getBooleanExtra("rushEnabled", true))
+      }
+      if (intent.hasExtra("rushLimitKmh")) {
+        editor.putInt("rushLimitKmh", intent.getIntExtra("rushLimitKmh", 60))
+      }
+      if (intent.hasExtra("rushCooldownSec")) {
+        editor.putInt("rushCooldownSec", intent.getIntExtra("rushCooldownSec", 60))
+      }
+      if (intent.hasExtra("rushAccelDeltaKmh")) {
+        editor.putInt("rushAccelDeltaKmh", intent.getIntExtra("rushAccelDeltaKmh", 25))
+      }
+      if (intent.hasExtra("rushBrakeDeltaKmh")) {
+        editor.putInt("rushBrakeDeltaKmh", intent.getIntExtra("rushBrakeDeltaKmh", 25))
+      }
       editor.apply()
       emitSnapshot(prefs)
       return START_STICKY
@@ -185,8 +215,18 @@ class JceDriverGpsService : Service() {
         .putString("tripId", intent.getStringExtra("tripId") ?: "")
         .putString("routeName", intent.getStringExtra("routeName") ?: "Assigned Route")
         .putString("driverUid", intent.getStringExtra("driverUid") ?: "")
+        .putString("driverName", intent.getStringExtra("driverName") ?: "Driver")
         .putString("driverEmail", intent.getStringExtra("driverEmail") ?: "")
         .putBoolean("indoorTestMode", intent.getBooleanExtra("indoorTestMode", false))
+        .putBoolean("rushEnabled", intent.getBooleanExtra("rushEnabled", true))
+        .putInt("rushLimitKmh", intent.getIntExtra("rushLimitKmh", 60))
+        .putInt("rushCooldownSec", intent.getIntExtra("rushCooldownSec", 60))
+        .putInt("rushAccelDeltaKmh", intent.getIntExtra("rushAccelDeltaKmh", 25))
+        .putInt("rushBrakeDeltaKmh", intent.getIntExtra("rushBrakeDeltaKmh", 25))
+        .putLong("lastRushAlertMs", 0L)
+        .putLong("lastRushFetchMs", System.currentTimeMillis())
+        .putInt("prevSpeedKmh", -1)
+        .putLong("prevFixTime", 0L)
         .putString("databaseUrl", intent.getStringExtra("databaseUrl") ?: "")
         .putString("apiKey", intent.getStringExtra("apiKey") ?: "")
         .putString("idToken", intent.getStringExtra("idToken") ?: "")
@@ -313,7 +353,7 @@ class JceDriverGpsService : Service() {
     val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
     wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JceDriver::LiveGpsWakeLock").apply {
       setReferenceCounted(false)
-      acquire(12 * 60 * 60 * 1000L)
+      acquire()
     }
   }
 
@@ -368,6 +408,33 @@ class JceDriverGpsService : Service() {
     } catch (sec: SecurityException) {
       Log.e(TAG, "SecurityException requesting location updates", sec)
     }
+
+    // Dual-lock Android LocationManager GPS listener so OEM Doze cannot stall callbacks after ~5 mins
+    val listener = object : LocationListener {
+      override fun onLocationChanged(location: Location) {
+        workerExecutor.execute {
+          val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          processNativeFix(prefs, location)
+        }
+      }
+      @Deprecated("Deprecated in Android API 29")
+      override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+      override fun onProviderEnabled(provider: String) {}
+      override fun onProviderDisabled(provider: String) {}
+    }
+    lmListener = listener
+    try {
+      if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
+        locationManager?.requestLocationUpdates(
+          LocationManager.GPS_PROVIDER,
+          3000L,
+          0f,
+          listener,
+          thread.looper
+        )
+      }
+    } catch (_: Throwable) {
+    }
   }
 
   private fun stopFusedLocationStream() {
@@ -378,6 +445,13 @@ class JceDriverGpsService : Service() {
       }
     }
     locationCallback = null
+    lmListener?.let { listener ->
+      try {
+        locationManager?.removeUpdates(listener)
+      } catch (_: Throwable) {
+      }
+    }
+    lmListener = null
     looperThread?.quitSafely()
     looperThread = null
   }
@@ -390,8 +464,31 @@ class JceDriverGpsService : Service() {
       try {
         if (!prefs.getBoolean("isTracking", false)) return@scheduleAtFixedRate
         if (!hasLocationPermission()) return@scheduleAtFixedRate
+
+        // Ensure WakeLock stays active for full trip even across OEM power transitions
+        acquireCpuWakeLock()
+
+        val now = System.currentTimeMillis()
+        // Periodically refresh dynamic rush driving settings & flush queued offline fixes
+        if (now - prefs.getLong("lastRushFetchMs", 0L) >= 60_000L) {
+          workerExecutor.execute { refreshRushSettingsRest(prefs) }
+        }
+        if (prefs.getInt("queuedCount", 0) > 0) {
+          workerExecutor.execute { flushOfflineQueueInternal(prefs) }
+        }
+
         val lastFix = prefs.getLong("lastFixTime", 0L)
-        if (System.currentTimeMillis() - lastFix < 3500L) return@scheduleAtFixedRate
+        val gapMs = now - lastFix
+        if (lastFix > 0L && gapMs >= 15_000L) {
+          // Self-heal stalled GNSS listeners automatically without stopping service
+          Handler(Looper.getMainLooper()).post {
+            if (prefs.getBoolean("isTracking", false)) {
+              stopFusedLocationStream()
+              startFusedLocationStream()
+            }
+          }
+        }
+        if (gapMs < 3500L) return@scheduleAtFixedRate
 
         fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
           .addOnSuccessListener { loc ->
@@ -460,6 +557,8 @@ class JceDriverGpsService : Service() {
     }
 
     val speedKmh = (finalSpeedMs * 3.6).roundToInt()
+    val prevSpeedKmh = prefs.getInt("prevSpeedKmh", -1)
+    val prevFixTime = prefs.getLong("prevFixTime", 0L)
     val maxSpeed = max(prefs.getInt("maxTripSpeedKmh", 0), speedKmh)
     val accRounded = rawAcc.roundToInt()
 
@@ -468,12 +567,17 @@ class JceDriverGpsService : Service() {
       .putLong("lastFixTime", fixTs)
       .putInt("lastAccuracy", accRounded)
       .putInt("lastSpeedKmh", speedKmh)
+      .putInt("prevSpeedKmh", speedKmh)
+      .putLong("prevFixTime", fixTs)
       .putInt("maxTripSpeedKmh", maxSpeed)
       .putString("lastLatitudeStr", lat.toString())
       .putString("lastLongitudeStr", lng.toString())
       .putBoolean("hasLastPosition", true)
       .putInt("lastHeading", finalHeading)
       .apply()
+
+    // Evaluate Rush Driving / Harsh Delta even while screen is locked
+    evaluateAndReportRushDriving(prefs, busId, lat, lng, speedKmh, prevSpeedKmh, prevFixTime, fixTs)
 
     val maxAccThreshold = if (indoorTest) MAX_ACCURACY_TEST_M else MAX_ACCURACY_PROD_M
     if (rawAcc > maxAccThreshold) {
@@ -714,6 +818,114 @@ class JceDriverGpsService : Service() {
     }
   }
 
+  private fun refreshRushSettingsRest(prefs: android.content.SharedPreferences) {
+    val dbUrl = (prefs.getString("databaseUrl", "") ?: "").trimEnd('/')
+    if (dbUrl.isEmpty()) return
+    val token = ensureFreshIdToken(prefs) ?: return
+    prefs.edit().putLong("lastRushFetchMs", System.currentTimeMillis()).apply()
+    var conn: HttpURLConnection? = null
+    try {
+      val authQuery = "?auth=" + URLEncoder.encode(token, "UTF-8")
+      val url = URL("$dbUrl/settings/rushDriving.json$authQuery")
+      conn = (url.openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 4000
+        readTimeout = 4000
+      }
+      if (conn.responseCode in 200..299) {
+        val txt = conn.inputStream.bufferedReader().use { it.readText() }
+        if (txt != "null" && txt.startsWith("{")) {
+          val obj = JSONObject(txt)
+          prefs.edit()
+            .putBoolean("rushEnabled", obj.optBoolean("enabled", true))
+            .putInt("rushLimitKmh", obj.optInt("speedLimitKmh", 60))
+            .putInt("rushCooldownSec", obj.optInt("cooldownSeconds", 60))
+            .putInt("rushAccelDeltaKmh", obj.optInt("suddenAccelThresholdKmh", 25))
+            .putInt("rushBrakeDeltaKmh", obj.optInt("harshBrakeThresholdKmh", 25))
+            .apply()
+        }
+      }
+    } catch (_: Throwable) {
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  private fun evaluateAndReportRushDriving(
+    prefs: android.content.SharedPreferences,
+    busId: String,
+    lat: Double,
+    lng: Double,
+    speedKmh: Int,
+    prevSpeedKmh: Int,
+    prevFixTime: Long,
+    fixTs: Long
+  ) {
+    if (!prefs.getBoolean("rushEnabled", true)) return
+    val limitKmh = prefs.getInt("rushLimitKmh", 60)
+    val cooldownMs = max(10, prefs.getInt("rushCooldownSec", 60)) * 1000L
+    val lastAlertMs = prefs.getLong("lastRushAlertMs", 0L)
+    if (lastAlertMs > 0L && (fixTs - lastAlertMs) < cooldownMs) return
+
+    var alertType: String? = null
+    if (speedKmh > limitKmh) {
+      alertType = "overspeed"
+    } else if (prevSpeedKmh >= 0 && prevFixTime > 0L) {
+      val elapsedSec = (fixTs - prevFixTime) / 1000.0
+      if (elapsedSec in 0.5..6.0) {
+        val delta = speedKmh - prevSpeedKmh
+        val accelLimit = prefs.getInt("rushAccelDeltaKmh", 25)
+        val brakeLimit = prefs.getInt("rushBrakeDeltaKmh", 25)
+        if (accelLimit > 0 && delta >= accelLimit) {
+          alertType = "sudden_accel"
+        } else if (brakeLimit > 0 && delta <= -brakeLimit) {
+          alertType = "harsh_brake"
+        }
+      }
+    }
+    if (alertType == null) return
+
+    prefs.edit().putLong("lastRushAlertMs", fixTs).apply()
+    val dbUrl = (prefs.getString("databaseUrl", "") ?: "").trimEnd('/')
+    if (dbUrl.isEmpty()) return
+    val token = ensureFreshIdToken(prefs) ?: return
+
+    val alertId = "\${busId}_\${fixTs}"
+    val alertPayload = JSONObject().apply {
+      put("busId", busId)
+      put("driverUid", prefs.getString("driverUid", "") ?: "")
+      put("driverName", prefs.getString("driverName", "Driver") ?: "Driver")
+      put("routeName", prefs.getString("routeName", "") ?: "")
+      put("speedKmh", min(250, max(0, speedKmh)))
+      put("limitKmh", min(200, max(10, limitKmh)))
+      put("alertType", alertType)
+      put("lat", Math.round(lat * 1_000_000.0) / 1_000_000.0)
+      put("lng", Math.round(lng * 1_000_000.0) / 1_000_000.0)
+      put("timestamp", fixTs)
+      put("status", "unread")
+    }
+
+    var conn: HttpURLConnection? = null
+    try {
+      val authQuery = "?auth=" + URLEncoder.encode(token, "UTF-8")
+      val url = URL("$dbUrl/alerts/rushDriving/$alertId.json$authQuery")
+      conn = (url.openConnection() as HttpURLConnection).apply {
+        requestMethod = "PUT"
+        connectTimeout = 4000
+        readTimeout = 4000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+      }
+      OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
+        it.write(alertPayload.toString())
+      }
+      conn.responseCode
+    } catch (_: Throwable) {
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
   private fun emitSnapshot(prefs: android.content.SharedPreferences) {
     snapshotListener?.invoke(buildSnapshotObj(prefs).toString())
   }
@@ -814,11 +1026,17 @@ class JceDriverGpsModule(private val reactContext: ReactApplicationContext) :
         putExtra("tripId", config.getString("tripId") ?: "")
         putExtra("routeName", config.getString("routeName") ?: "Assigned Route")
         putExtra("driverUid", config.getString("driverUid") ?: "")
+        putExtra("driverName", if (config.hasKey("driverName")) config.getString("driverName") ?: "Driver" else "Driver")
         putExtra("driverEmail", config.getString("driverEmail") ?: "")
         putExtra(
           "indoorTestMode",
           if (config.hasKey("indoorTestMode")) config.getBoolean("indoorTestMode") else false
         )
+        putExtra("rushEnabled", if (config.hasKey("rushEnabled")) config.getBoolean("rushEnabled") else true)
+        putExtra("rushLimitKmh", if (config.hasKey("rushLimitKmh")) config.getInt("rushLimitKmh") else 60)
+        putExtra("rushCooldownSec", if (config.hasKey("rushCooldownSec")) config.getInt("rushCooldownSec") else 60)
+        putExtra("rushAccelDeltaKmh", if (config.hasKey("rushAccelDeltaKmh")) config.getInt("rushAccelDeltaKmh") else 25)
+        putExtra("rushBrakeDeltaKmh", if (config.hasKey("rushBrakeDeltaKmh")) config.getInt("rushBrakeDeltaKmh") else 25)
         putExtra("databaseUrl", config.getString("databaseUrl") ?: "")
         putExtra("apiKey", config.getString("apiKey") ?: "")
         putExtra("idToken", config.getString("idToken") ?: "")
@@ -857,6 +1075,21 @@ class JceDriverGpsModule(private val reactContext: ReactApplicationContext) :
         }
         if (options.hasKey("refreshToken")) {
           putExtra("refreshToken", options.getString("refreshToken") ?: "")
+        }
+        if (options.hasKey("rushEnabled")) {
+          putExtra("rushEnabled", options.getBoolean("rushEnabled"))
+        }
+        if (options.hasKey("rushLimitKmh")) {
+          putExtra("rushLimitKmh", options.getInt("rushLimitKmh"))
+        }
+        if (options.hasKey("rushCooldownSec")) {
+          putExtra("rushCooldownSec", options.getInt("rushCooldownSec"))
+        }
+        if (options.hasKey("rushAccelDeltaKmh")) {
+          putExtra("rushAccelDeltaKmh", options.getInt("rushAccelDeltaKmh"))
+        }
+        if (options.hasKey("rushBrakeDeltaKmh")) {
+          putExtra("rushBrakeDeltaKmh", options.getInt("rushBrakeDeltaKmh"))
         }
       }
       reactContext.startService(intent)

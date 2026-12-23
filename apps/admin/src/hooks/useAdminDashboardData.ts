@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Vibration } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import * as Notifications from 'expo-notifications';
 import {
   AdminProfile,
   AuditLogEntry,
   BusTelemetry,
   DailyBusAnalytics,
+  DEFAULT_RUSH_DRIVING_SETTINGS,
   DriverProfile,
   FeedbackEntry,
   INITIAL_ROUTES,
   RouteDefinition,
+  RushDrivingAlert,
+  RushDrivingSettings,
   StudentProfile,
   SystemConfig,
   TripRecord,
@@ -29,6 +33,8 @@ import {
   subscribeToBuses,
   subscribeToConnectionState,
   subscribeToRoutes,
+  subscribeToRushDrivingAlerts,
+  subscribeToRushDrivingSettings,
   subscribeToSystemConfig,
 } from '@jce/firebase';
 import { getRecentIstDateKeys } from '../utils/analyticsReports';
@@ -44,6 +50,12 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
   const [weeklyAnalytics, setWeeklyAnalytics] = useState<DailyBusAnalytics[]>([]);
   const [recentTrips, setRecentTrips] = useState<TripRecord[]>([]);
   const [systemConfig, setSystemConfig] = useState<SystemConfig>(DEFAULT_SYSTEM_CONFIG);
+  const [rushSettings, setRushSettings] = useState<RushDrivingSettings>(
+    DEFAULT_RUSH_DRIVING_SETTINGS
+  );
+  const [rushAlerts, setRushAlerts] = useState<RushDrivingAlert[]>([]);
+  const seenRushIdsRef = useRef<Set<string>>(new Set());
+  const rushInitRef = useRef<boolean>(false);
   const [isConnected, setIsConnected] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -121,6 +133,35 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
         subscribeToRoutes(setRoutesMap, (err) => setError(err.message)),
         subscribeToAuditLogs(40, setAuditLogs, (err) => setError(err.message)),
         subscribeToSystemConfig(setSystemConfig, (err) => setError(err.message)),
+        subscribeToRushDrivingSettings(setRushSettings, (err) => setError(err.message)),
+        subscribeToRushDrivingAlerts(
+          50,
+          (alerts) => {
+            setRushAlerts(alerts);
+            if (!rushInitRef.current) {
+              alerts.forEach((a) => seenRushIdsRef.current.add(a.id));
+              rushInitRef.current = true;
+              return;
+            }
+            const freshUnread = alerts.filter(
+              (a) => a.status === 'unread' && !seenRushIdsRef.current.has(a.id)
+            );
+            if (freshUnread.length > 0) {
+              freshUnread.forEach((a) => seenRushIdsRef.current.add(a.id));
+              Vibration.vibrate([0, 300, 140, 300]);
+              const latest = freshUnread[0];
+              Notifications.scheduleNotificationAsync({
+                content: {
+                  title: `Rush Driving Alert: ${latest.busId.replace('_', ' ')}`,
+                  body: `${latest.driverName} reached ${latest.speedKmh} km/h (limit ${latest.limitKmh} km/h).`,
+                  sound: true,
+                },
+                trigger: null,
+              }).catch(() => {});
+            }
+          },
+          (err) => setError(err.message)
+        ),
       ];
     };
 
@@ -187,6 +228,9 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
     recentTrips,
     systemConfig,
     setSystemConfig,
+    rushSettings,
+    setRushSettings,
+    rushAlerts,
     isConnected,
     lastSyncedAt,
     loading,

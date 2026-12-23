@@ -2602,6 +2602,16 @@ body.full-map-active .mobile-bottom-navbar {
 .mobile-bottom-navbar {
     padding-bottom: env(safe-area-inset-bottom);
 }
+.pwa-offline-banner {
+    background: #991B1B;
+    color: #FFFFFF;
+    padding: 9px 14px;
+    font-size: 0.82rem;
+    font-weight: 800;
+    text-align: center;
+    border-bottom: 1.5px solid #EF4444;
+    z-index: 950;
+}
 .ios-install-banner {
     display: flex;
     align-items: center;

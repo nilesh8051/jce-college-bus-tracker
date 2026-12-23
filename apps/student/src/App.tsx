@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -24,6 +25,7 @@ import {
   JCE_SPACING,
   JceButton,
   LoadingState,
+  OfflineBanner,
 } from '@jce/shared-ui';
 import { StudentAuthScreen } from './components/StudentAuthScreen';
 import { useStudentLocation } from './hooks/useStudentLocation';
@@ -62,6 +64,14 @@ export default function App() {
     busId: 'BUS_01',
     radiusMeters: 1000,
   });
+  const [isNetOnline, setIsNetOnline] = useState<boolean>(true);
+
+  useEffect(() => {
+    const netUnsub = NetInfo.addEventListener((state) => {
+      setIsNetOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+    });
+    return () => netUnsub();
+  }, []);
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -202,6 +212,7 @@ export default function App() {
       <SafeAreaProvider>
       <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
+        <OfflineBanner visible={!isNetOnline} />
 
         {!authReady ? (
           <LoadingState message="Connecting to JCE Transit..." />

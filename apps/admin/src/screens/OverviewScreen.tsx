@@ -15,6 +15,7 @@ import {
   FeedbackEntry,
   formatRelativeTime,
   getCalculatedBusStatus,
+  RushDrivingAlert,
   StudentProfile,
   SystemConfig,
   trackAppEvent,
@@ -39,12 +40,14 @@ interface OverviewScreenProps {
   drivers: DriverProfile[];
   students: StudentProfile[];
   feedbackList?: FeedbackEntry[];
+  rushAlerts?: RushDrivingAlert[];
   dailyAnalytics: DailyBusAnalytics[];
   selectedDateKey: string;
   systemConfig: SystemConfig;
   nowMs: number;
   onLogAction: (action: string, target: string, details?: string) => Promise<void>;
   onNavigateTab: (tab: 'map' | 'fleet' | 'people' | 'system') => void;
+  onOpenRushAlerts?: () => void;
 }
 
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
@@ -52,12 +55,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   drivers,
   students,
   feedbackList = [],
+  rushAlerts = [],
   dailyAnalytics,
   selectedDateKey,
   systemConfig,
   nowMs,
   onLogAction,
   onNavigateTab,
+  onOpenRushAlerts,
 }) => {
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -115,9 +120,30 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     (d) => d.approvalStatus === 'pending'
   ).length;
   const totalPending = pendingStudentCount + pendingDriverCount;
+  const unreadRushAlerts = rushAlerts.filter((a) => a.status === 'unread');
+  const latestUnreadRush = unreadRushAlerts[0];
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+      {unreadRushAlerts.length > 0 && latestUnreadRush ? (
+        <TouchableOpacity
+          onPress={() => onOpenRushAlerts?.()}
+          style={styles.rushBanner}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rushTitle}>
+              🚨 {unreadRushAlerts.length} RUSH DRIVING ALERT
+              {unreadRushAlerts.length > 1 ? 'S' : ''}
+            </Text>
+            <Text style={styles.rushSub}>
+              {latestUnreadRush.busId.replace('_', ' ')} ({latestUnreadRush.driverName}) hit{' '}
+              {latestUnreadRush.speedKmh} km/h vs {latestUnreadRush.limitKmh} km/h limit
+            </Text>
+          </View>
+          <Text style={styles.pendingCta}>Inspect →</Text>
+        </TouchableOpacity>
+      ) : null}
+
       {totalPending > 0 ? (
         <TouchableOpacity
           onPress={() => onNavigateTab('people')}
@@ -470,5 +496,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     marginTop: 6,
+  },
+  rushBanner: {
+    backgroundColor: '#991B1B',
+    borderRadius: JCE_RADII.lg,
+    borderWidth: 1.5,
+    borderColor: '#EF4444',
+    padding: JCE_SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  rushTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: JCE_COLORS.white,
+  },
+  rushSub: {
+    fontSize: 11,
+    color: '#FEE2E2',
+    marginTop: 2,
   },
 });

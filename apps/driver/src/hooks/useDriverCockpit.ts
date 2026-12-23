@@ -5,15 +5,24 @@ import NetInfo from '@react-native-community/netinfo';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
-import { trackAppEvent, TripDirection } from '@jce/common-services';
+import {
+  DEFAULT_RUSH_DRIVING_SETTINGS,
+  evaluateRushDrivingViolation,
+  RushDrivingSettings,
+  trackAppEvent,
+  TripDirection,
+} from '@jce/common-services';
 import {
   checkActiveBusDriverConflict,
   completeTripRecord,
+  fetchRushDrivingSettingsOnce,
   FIREBASE_CONFIG,
   initFirebaseAuthForReactNative,
   markBusOffline,
+  publishRushDrivingAlert,
   startTripRecord,
   subscribeToConnectionState,
+  subscribeToRushDrivingSettings,
 } from '@jce/firebase';
 import {
   createInitialTelemetrySnapshot,
@@ -56,6 +65,7 @@ export interface PermissionSummary {
 export function useDriverCockpit(driver: {
   uid: string | null;
   email: string | null;
+  name?: string | null;
   busId: string | null;
   authorizedBusIds?: string[];
   route: string | null;
@@ -65,6 +75,9 @@ export function useDriverCockpit(driver: {
   const [indoorTestMode, setIndoorTestMode] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [isFirebaseConnected, setIsFirebaseConnected] = useState(false);
+  const [rushSettings, setRushSettings] = useState<RushDrivingSettings>(
+    DEFAULT_RUSH_DRIVING_SETTINGS
+  );
   const [snapshot, setSnapshot] = useState<DriverTelemetrySnapshot>(
     createInitialTelemetrySnapshot
   );
@@ -271,6 +284,69 @@ export function useDriverCockpit(driver: {
     };
   }, [flushOfflineNow]);
 
+  // Subscribe to Admin Rush Driving Limits & sync into native foreground service
+  useEffect(() => {
+    const unsub = subscribeToRushDrivingSettings((next) => {
+      setRushSettings(next);
+      if (usingNativeService && isTracking) {
+        updateNativeDriverGpsOptions({
+          rushEnabled: next.enabled,
+          rushLimitKmh: next.speedLimitKmh,
+          rushCooldownSec: next.cooldownSeconds,
+          rushAccelDeltaKmh: next.harshBrakeThresholdKmh,
+          rushBrakeDeltaKmh: next.harshBrakeThresholdKmh,
+        }).catch(() => {});
+      }
+    });
+    return unsub;
+  }, [isTracking, usingNativeService]);
+
+  // JS fallback rush driving check when running without native service (e.g. dev mode)
+  const prevJsFixRef = useRef<{ speedKmh: number; timeMs: number } | null>(null);
+  const lastJsRushAlertRef = useRef<number>(0);
+  useEffect(() => {
+    if (!isTracking || usingNativeService || !session || !snapshot.lastFixTime) return;
+    const prev = prevJsFixRef.current;
+    const elapsedSec = prev ? (snapshot.lastFixTime - prev.timeMs) / 1000 : null;
+    const evalRes = evaluateRushDrivingViolation({
+      speedKmh: snapshot.lastSpeedKmh,
+      previousSpeedKmh: prev?.speedKmh ?? null,
+      elapsedSincePrevSec: elapsedSec,
+      settings: rushSettings,
+      lastAlertTimestampMs: lastJsRushAlertRef.current || null,
+      nowMs: snapshot.lastFixTime,
+    });
+    prevJsFixRef.current = {
+      speedKmh: snapshot.lastSpeedKmh,
+      timeMs: snapshot.lastFixTime,
+    };
+    if (evalRes.triggered) {
+      lastJsRushAlertRef.current = snapshot.lastFixTime;
+      publishRushDrivingAlert({
+        busId: session.busId,
+        driverUid: session.driverUid,
+        driverName: driver.name || session.driverEmail || 'Driver',
+        routeName: session.routeName,
+        speedKmh: evalRes.speedKmh,
+        limitKmh: evalRes.limitKmh,
+        alertType: evalRes.alertType,
+        lat: snapshot.lastLatitude,
+        lng: snapshot.lastLongitude,
+        timestamp: snapshot.lastFixTime,
+      }).catch(() => {});
+    }
+  }, [
+    driver.name,
+    isTracking,
+    rushSettings,
+    session,
+    snapshot.lastFixTime,
+    snapshot.lastLatitude,
+    snapshot.lastLongitude,
+    snapshot.lastSpeedKmh,
+    usingNativeService,
+  ]);
+
   // 1-second UI relative time & trip duration ticker (display only — never used for GPS!)
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
@@ -416,6 +492,39 @@ export function useDriverCockpit(driver: {
         return;
       }
 
+      if (usingNativeService) {
+        const batteryOk = await isBatteryOptimizationIgnored().catch(() => true);
+        setBatteryUnrestricted(batteryOk);
+        if (!batteryOk) {
+          await new Promise<void>((resolve) => {
+            Alert.alert(
+              'Set Battery to "Unrestricted"',
+              'To stop Android from pausing GPS tracking after ~5 minutes when the screen turns off, allow Unrestricted battery usage for JCE Driver.',
+              [
+                {
+                  text: 'Set Unrestricted (Recommended)',
+                  onPress: () => {
+                    requestIgnoreBatteryOptimization().catch(() => false);
+                    setTimeout(() => refreshPermissions(), 1000);
+                    resolve();
+                  },
+                },
+                {
+                  text: 'Start Trip Anyway',
+                  style: 'cancel',
+                  onPress: () => resolve(),
+                },
+              ]
+            );
+          });
+        }
+      }
+
+      const latestRush = await fetchRushDrivingSettingsOnce().catch(
+        () => rushSettings
+      );
+      setRushSettings(latestRush);
+
       const trip = await startTripRecord({
         busId: activeBusId,
         driverUid: driver.uid,
@@ -455,8 +564,14 @@ export function useDriverCockpit(driver: {
           tripId: newSession.tripId || '',
           routeName: newSession.routeName,
           driverUid: newSession.driverUid,
+          driverName: driver.name || newSession.driverEmail || 'Driver',
           driverEmail: newSession.driverEmail,
           indoorTestMode: newSession.indoorTestMode,
+          rushEnabled: latestRush.enabled,
+          rushLimitKmh: latestRush.speedLimitKmh,
+          rushCooldownSec: latestRush.cooldownSeconds,
+          rushAccelDeltaKmh: latestRush.suddenAccelThresholdKmh ?? 25,
+          rushBrakeDeltaKmh: latestRush.harshBrakeThresholdKmh ?? 25,
           databaseUrl: FIREBASE_CONFIG.databaseURL,
           apiKey: FIREBASE_CONFIG.apiKey,
           idToken,
@@ -573,6 +688,7 @@ export function useDriverCockpit(driver: {
     indoorTestMode,
     isOnline,
     isFirebaseConnected,
+    rushSettings,
     snapshot,
     session,
     permissions,

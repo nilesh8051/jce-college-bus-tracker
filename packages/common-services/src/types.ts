@@ -207,3 +207,30 @@ export interface QueuedGpsPoint {
   timestamp: number;
   indoorTest: boolean;
 }
+
+export interface RushDrivingSettings {
+  enabled: boolean;
+  speedLimitKmh: number;
+  cooldownSeconds: number;
+  harshBrakeThresholdKmh?: number;
+  suddenAccelThresholdKmh?: number;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
+export type RushAlertType = 'overspeed' | 'harsh_brake' | 'sudden_accel';
+
+export interface RushDrivingAlert {
+  id: string;
+  busId: BusId;
+  driverUid?: string;
+  driverName: string;
+  routeName?: string;
+  speedKmh: number;
+  limitKmh: number;
+  alertType?: RushAlertType;
+  lat: number | null;
+  lng: number | null;
+  timestamp: number;
+  status: 'unread' | 'read';
+}
