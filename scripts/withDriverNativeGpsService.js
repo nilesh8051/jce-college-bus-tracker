@@ -11,6 +11,7 @@ function buildServiceKotlin(pkgName) {
   return `package ${pkgName}.gps
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -30,6 +31,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -47,6 +49,9 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -67,9 +72,13 @@ class JceDriverGpsService : Service() {
     const val ACTION_STOP = "${pkgName}.gps.ACTION_STOP"
     const val ACTION_UPDATE_OPTIONS = "${pkgName}.gps.ACTION_UPDATE_OPTIONS"
     const val ACTION_FLUSH = "${pkgName}.gps.ACTION_FLUSH"
+    const val ACTION_LOCATION_RESULT = "${pkgName}.gps.ACTION_LOCATION_RESULT"
+    const val ACTION_WATCHDOG_ALARM = "${pkgName}.gps.ACTION_WATCHDOG_ALARM"
 
-    private const val CHANNEL_ID = "jce_driver_live_gps_channel"
+    private const val CHANNEL_ID = "jce_driver_live_gps_channel_v2"
     private const val NOTIFICATION_ID = 84021
+    private const val ALARM_REQ_CODE = 84022
+    private const val LOCATION_PI_REQ_CODE = 84023
 
     private const val MIN_UPDATE_INTERVAL_MS = 2500L
     private const val HEARTBEAT_INTERVAL_MS = 3000L
@@ -121,6 +130,20 @@ class JceDriverGpsService : Service() {
       obj.put("transmissionState", prefs.getString("transmissionState", "IDLE") ?: "IDLE")
       val err = prefs.getString("lastError", null)
       obj.put("lastError", err ?: JSONObject.NULL)
+      obj.put("wakeLockHeld", prefs.getBoolean("wakeLockHeld", false))
+      val httpCode = prefs.getInt("lastHttpCode", 0)
+      obj.put("lastHttpCode", if (httpCode > 0) httpCode else JSONObject.NULL)
+      val ringArr = try {
+        JSONArray(prefs.getString("debugLogRingJson", "[]") ?: "[]")
+      } catch (_: Throwable) {
+        JSONArray()
+      }
+      val sb = StringBuilder()
+      for (i in (ringArr.length() - 1) downTo 0) {
+        if (sb.isNotEmpty()) sb.append("\n")
+        sb.append(ringArr.optString(i, ""))
+      }
+      obj.put("debugLog", sb.toString())
       return obj
     }
   }
@@ -156,6 +179,8 @@ class JceDriverGpsService : Service() {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     if (action == ACTION_STOP) {
+      appendDebugLog(prefs, "STOP_REQUESTED")
+      cancelWatchdogAlarm()
       workerExecutor.execute {
         performStopAndCleanup(prefs)
         Handler(Looper.getMainLooper()).post {
@@ -244,29 +269,67 @@ class JceDriverGpsService : Service() {
         .putInt("maxTripSpeedKmh", 0)
         .putString("transmissionState", "READY")
         .putString("lastError", null)
+        .putInt("lastHttpCode", 0)
+        .putLong("lastAccWarnMs", 0L)
+        .putLong("lastWatchdogLogMs", 0L)
+        .putString("debugLogRingJson", "[]")
         .putString("offlineQueueJson", "[]")
         .apply()
+      appendDebugLog(prefs, "SERVICE_START (\${intent.getStringExtra("busId") ?: "BUS"})")
     }
 
-    // Also supports START_STICKY OS restart when isTracking was true
+    // Also supports START_STICKY OS restart / PendingIntent / Alarm wakeup when isTracking was true
     if (!prefs.getBoolean("isTracking", false)) {
       stopSelf()
       return START_NOT_STICKY
     }
 
     startAsForegroundService(prefs)
-    acquireCpuWakeLock()
-    startFusedLocationStream()
+    acquireCpuWakeLock(prefs)
+    startFusedLocationStream(prefs)
     startWatchdog(prefs)
+    scheduleWatchdogAlarm()
+
+    if (action == ACTION_LOCATION_RESULT && intent != null && LocationResult.hasResult(intent)) {
+      val result = LocationResult.extractResult(intent)
+      if (result != null && result.locations.isNotEmpty()) {
+        workerExecutor.execute {
+          for (loc in result.locations) {
+            processNativeFix(prefs, loc)
+          }
+        }
+      }
+    } else if (action == ACTION_WATCHDOG_ALARM) {
+      val gapSec = if (prefs.getLong("lastFixTime", 0L) > 0L) ((System.currentTimeMillis() - prefs.getLong("lastFixTime", 0L)) / 1000L) else -1L
+      appendDebugLog(prefs, "ALARM_PULSE (fixGap=\${gapSec}s, wl=\${wakeLock?.isHeld == true})")
+      if (hasLocationPermission()) {
+        try {
+          fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+            .addOnSuccessListener { loc ->
+              if (loc != null) {
+                workerExecutor.execute { processNativeFix(prefs, loc) }
+              }
+            }
+        } catch (_: Throwable) {
+        }
+      }
+      workerExecutor.execute { flushOfflineQueueInternal(prefs) }
+    } else if (action == null) {
+      appendDebugLog(prefs, "START_STICKY_RESTART")
+    }
+
     emitSnapshot(prefs)
 
     return START_STICKY
   }
 
   override fun onDestroy() {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    appendDebugLog(prefs, "SERVICE_ONDESTROY (tracking=\${prefs.getBoolean("isTracking", false)})")
+    cancelWatchdogAlarm()
     stopFusedLocationStream()
     stopWatchdog()
-    releaseCpuWakeLock()
+    releaseCpuWakeLock(prefs)
     super.onDestroy()
   }
 
@@ -285,8 +348,12 @@ class JceDriverGpsService : Service() {
       ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
     } catch (sec: SecurityException) {
       Log.e(TAG, "Cannot start location foreground service without permission", sec)
-      prefs.edit().putBoolean("isTracking", false).putString("lastError", "Location permission required").apply()
+      appendDebugLog(prefs, "FGS_SEC_ERR: \${sec.message ?: "permission denied"}")
+      prefs.edit().putBoolean("isTracking", false).putString("lastError", "Location permission required: \${sec.message}").apply()
       stopSelf()
+    } catch (t: Throwable) {
+      Log.e(TAG, "startForeground error", t)
+      appendDebugLog(prefs, "FGS_ERR: \${t.javaClass.simpleName}: \${t.message}")
     }
   }
 
@@ -316,10 +383,12 @@ class JceDriverGpsService : Service() {
         val ch = NotificationChannel(
           CHANNEL_ID,
           "JCE Live Bus GPS Service",
-          NotificationManager.IMPORTANCE_LOW
+          NotificationManager.IMPORTANCE_DEFAULT
         )
-        ch.description = "Maintains 3-second GPS tracking while phone screen is locked"
+        ch.description = "Maintains 3-second GPS tracking while phone screen is locked or app is switched"
         ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        ch.setSound(null, null)
+        ch.enableVibration(false)
         mgr.createNotificationChannel(ch)
       }
     }
@@ -332,14 +401,17 @@ class JceDriverGpsService : Service() {
     val contentIntent = if (launchIntent != null) {
       PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
     } else null
+    val iconRes = if (applicationInfo.icon != 0) applicationInfo.icon else android.R.drawable.ic_menu_mylocation
 
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setContentTitle(title)
       .setContentText(body)
-      .setSmallIcon(applicationInfo.icon)
+      .setSmallIcon(iconRes)
       .setOngoing(true)
+      .setSilent(true)
       .setOnlyAlertOnce(true)
-      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
       .apply {
@@ -348,21 +420,81 @@ class JceDriverGpsService : Service() {
       .build()
   }
 
-  private fun acquireCpuWakeLock() {
-    if (wakeLock?.isHeld == true) return
-    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JceDriver::LiveGpsWakeLock").apply {
-      setReferenceCounted(false)
-      acquire()
+  private fun acquireCpuWakeLock(prefs: android.content.SharedPreferences? = null) {
+    if (wakeLock?.isHeld != true) {
+      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+      wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JceDriver::LiveGpsWakeLock").apply {
+        setReferenceCounted(false)
+        acquire()
+      }
     }
+    prefs?.edit()?.putBoolean("wakeLockHeld", wakeLock?.isHeld == true)?.apply()
   }
 
-  private fun releaseCpuWakeLock() {
+  private fun releaseCpuWakeLock(prefs: android.content.SharedPreferences? = null) {
     try {
       if (wakeLock?.isHeld == true) wakeLock?.release()
     } catch (_: Throwable) {
     }
     wakeLock = null
+    prefs?.edit()?.putBoolean("wakeLockHeld", false)?.apply()
+  }
+
+  private fun appendDebugLog(prefs: android.content.SharedPreferences, msg: String) {
+    Log.i(TAG, msg)
+    try {
+      val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+      val entry = "[$ts] $msg"
+      val arr = JSONArray(prefs.getString("debugLogRingJson", "[]") ?: "[]")
+      arr.put(entry)
+      val capped = if (arr.length() > 15) {
+        val next = JSONArray()
+        for (i in (arr.length() - 15) until arr.length()) next.put(arr.get(i))
+        next
+      } else arr
+      prefs.edit().putString("debugLogRingJson", capped.toString()).apply()
+    } catch (_: Throwable) {
+    }
+  }
+
+  private fun getLocationPendingIntent(): PendingIntent {
+    val intent = Intent(this, JceDriverGpsService::class.java).apply {
+      action = ACTION_LOCATION_RESULT
+    }
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+    return PendingIntent.getService(this, LOCATION_PI_REQ_CODE, intent, flags)
+  }
+
+  private fun getWatchdogAlarmPendingIntent(): PendingIntent {
+    val intent = Intent(this, JceDriverGpsService::class.java).apply {
+      action = ACTION_WATCHDOG_ALARM
+    }
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+    return PendingIntent.getService(this, ALARM_REQ_CODE, intent, flags)
+  }
+
+  private fun scheduleWatchdogAlarm() {
+    val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    val pi = getWatchdogAlarmPendingIntent()
+    val triggerAt = SystemClock.elapsedRealtime() + 25_000L
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+      } else {
+        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+      }
+    } catch (_: Throwable) {
+    }
+  }
+
+  private fun cancelWatchdogAlarm() {
+    val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    try {
+      am.cancel(getWatchdogAlarmPendingIntent())
+    } catch (_: Throwable) {
+    }
   }
 
   private fun hasLocationPermission(): Boolean {
@@ -371,10 +503,11 @@ class JceDriverGpsService : Service() {
     return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
   }
 
-  private fun startFusedLocationStream() {
+  private fun startFusedLocationStream(prefs: android.content.SharedPreferences? = null) {
     if (locationCallback != null) return
     if (!hasLocationPermission()) {
       Log.w(TAG, "Missing location permission for foreground GPS service.")
+      prefs?.let { appendDebugLog(it, "PERM_ERR: Missing ACCESS_FINE/COARSE_LOCATION") }
       return
     }
 
@@ -384,6 +517,7 @@ class JceDriverGpsService : Service() {
     val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L)
       .setMinUpdateIntervalMillis(2500L)
       .setMaxUpdateDelayMillis(0L)
+      .setMaxUpdateAgeMillis(2000L)
       .setMinUpdateDistanceMeters(0f)
       .setGranularity(Granularity.GRANULARITY_FINE)
       .setWaitForAccurateLocation(false)
@@ -394,9 +528,9 @@ class JceDriverGpsService : Service() {
         val list = result.locations
         if (list.isEmpty()) return
         workerExecutor.execute {
-          val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
           for (loc in list) {
-            processNativeFix(prefs, loc)
+            processNativeFix(p, loc)
           }
         }
       }
@@ -405,16 +539,18 @@ class JceDriverGpsService : Service() {
 
     try {
       fusedClient.requestLocationUpdates(request, cb, thread.looper)
+      fusedClient.requestLocationUpdates(request, getLocationPendingIntent())
     } catch (sec: SecurityException) {
       Log.e(TAG, "SecurityException requesting location updates", sec)
+      prefs?.let { appendDebugLog(it, "FUSED_SEC_ERR: \${sec.message}") }
     }
 
     // Dual-lock Android LocationManager GPS listener so OEM Doze cannot stall callbacks after ~5 mins
     val listener = object : LocationListener {
       override fun onLocationChanged(location: Location) {
         workerExecutor.execute {
-          val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-          processNativeFix(prefs, location)
+          val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          processNativeFix(p, location)
         }
       }
       @Deprecated("Deprecated in Android API 29")
@@ -433,6 +569,9 @@ class JceDriverGpsService : Service() {
           thread.looper
         )
       }
+      prefs?.let { appendDebugLog(it, "STREAMS_ACTIVE (Fused+PI+LM)") }
+    } catch (sec: SecurityException) {
+      prefs?.let { appendDebugLog(it, "LM_SEC_ERR: \${sec.message}") }
     } catch (_: Throwable) {
     }
   }
@@ -445,6 +584,10 @@ class JceDriverGpsService : Service() {
       }
     }
     locationCallback = null
+    try {
+      fusedClient.removeLocationUpdates(getLocationPendingIntent())
+    } catch (_: Throwable) {
+    }
     lmListener?.let { listener ->
       try {
         locationManager?.removeUpdates(listener)
@@ -466,7 +609,7 @@ class JceDriverGpsService : Service() {
         if (!hasLocationPermission()) return@scheduleAtFixedRate
 
         // Ensure WakeLock stays active for full trip even across OEM power transitions
-        acquireCpuWakeLock()
+        acquireCpuWakeLock(prefs)
 
         val now = System.currentTimeMillis()
         // Periodically refresh dynamic rush driving settings & flush queued offline fixes
@@ -480,11 +623,11 @@ class JceDriverGpsService : Service() {
         val lastFix = prefs.getLong("lastFixTime", 0L)
         val gapMs = now - lastFix
         if (lastFix > 0L && gapMs >= 15_000L) {
-          // Self-heal stalled GNSS listeners automatically without stopping service
+          appendDebugLog(prefs, "STREAM_RESTART (fixGap=\${gapMs / 1000}s)")
           Handler(Looper.getMainLooper()).post {
             if (prefs.getBoolean("isTracking", false)) {
               stopFusedLocationStream()
-              startFusedLocationStream()
+              startFusedLocationStream(prefs)
             }
           }
         }
@@ -581,6 +724,11 @@ class JceDriverGpsService : Service() {
 
     val maxAccThreshold = if (indoorTest) MAX_ACCURACY_TEST_M else MAX_ACCURACY_PROD_M
     if (rawAcc > maxAccThreshold) {
+      val prevWarn = prefs.getLong("lastAccWarnMs", 0L)
+      if (fixTs - prevWarn >= 30_000L) {
+        prefs.edit().putLong("lastAccWarnMs", fixTs).apply()
+        appendDebugLog(prefs, "SKIP_ACCURACY: \${accRounded}m > \${maxAccThreshold.toInt()}m")
+      }
       prefs.edit().putString("transmissionState", "WAITING_ACCURACY").apply()
       emitSnapshot(prefs)
       return
@@ -637,9 +785,13 @@ class JceDriverGpsService : Service() {
     val nextDistKm = ((prevDistKm + stepKm) * 1000.0).roundToInt() / 1000.0
 
     if (uploadOk) {
+      val prevCount = prefs.getInt("transmitCount", 0)
+      if (prevCount == 0 || prevCount % 25 == 0) {
+        appendDebugLog(prefs, "UPLOAD_OK (#\${prevCount + 1}, speed=\${speedKmh}kmh)")
+      }
       prefs.edit()
         .putLong("lastTransmitTime", fixTs)
-        .putInt("transmitCount", prefs.getInt("transmitCount", 0) + 1)
+        .putInt("transmitCount", prevCount + 1)
         .putFloat("totalTripDistanceKm", nextDistKm.toFloat())
         .putString("transmissionState", "TRANSMITTING")
         .putString("lastError", null)
@@ -647,11 +799,13 @@ class JceDriverGpsService : Service() {
     } else {
       enqueueOfflinePoint(prefs, payload)
       val qLen = prefs.getInt("queuedCount", 1)
+      val existingErr = prefs.getString("lastError", null)
+      val preservedErr = if (!existingErr.isNullOrEmpty()) existingErr else "Offline — buffered $qLen point(s)"
+      // Do NOT update lastTransmitTime on failure so Cockpit accurately reflects last real server upload
       prefs.edit()
-        .putLong("lastTransmitTime", fixTs)
         .putFloat("totalTripDistanceKm", nextDistKm.toFloat())
         .putString("transmissionState", "QUEUED_OFFLINE")
-        .putString("lastError", "Offline — buffered $qLen point(s)")
+        .putString("lastError", preservedErr)
         .apply()
     }
 
@@ -752,7 +906,8 @@ class JceDriverGpsService : Service() {
       val body = "grant_type=refresh_token&refresh_token=$encodedRefresh"
       OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
 
-      if (conn.responseCode in 200..299) {
+      val code = conn.responseCode
+      if (code in 200..299) {
         val respText = conn.inputStream.bufferedReader().use { it.readText() }
         val json = JSONObject(respText)
         val nextId = json.optString("id_token", "")
@@ -764,11 +919,18 @@ class JceDriverGpsService : Service() {
             .putString("refreshToken", nextRefresh)
             .putLong("tokenExpiryMs", System.currentTimeMillis() + expiresSec * 1000L)
             .apply()
+          appendDebugLog(prefs, "TOKEN_REFRESH_OK")
           return nextId
         }
+      } else {
+        val errTxt = try { conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "" } catch (_: Throwable) { "" }
+        val msg = "TOKEN_REFRESH_ERR HTTP $code: \${errTxt.take(90)}"
+        appendDebugLog(prefs, msg)
+        prefs.edit().putString("lastError", msg).putInt("lastHttpCode", code).apply()
       }
     } catch (e: Throwable) {
       Log.w(TAG, "Token refresh skipped/offline: \${e.message}")
+      appendDebugLog(prefs, "TOKEN_REFRESH_IO: \${e.javaClass.simpleName}: \${e.message}")
     } finally {
       conn?.disconnect()
     }
@@ -791,8 +953,8 @@ class JceDriverGpsService : Service() {
       val url = URL("$dbUrl/buses/$busId.json$authQuery")
       conn = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
-        connectTimeout = 5000
-        readTimeout = 5000
+        connectTimeout = 6000
+        readTimeout = 6000
         doOutput = true
         setRequestProperty("X-HTTP-Method-Override", "PATCH")
         setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -801,17 +963,24 @@ class JceDriverGpsService : Service() {
         it.write(payload.toString())
       }
       val code = conn.responseCode
+      prefs.edit().putInt("lastHttpCode", code).apply()
       if (code in 200..299) {
         return true
       }
+      val errSnippet = try { conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "" } catch (_: Throwable) { "" }
       if ((code == 401 || code == 403) && !retriedAuth) {
+        appendDebugLog(prefs, "HTTP $code -> refreshing ID token")
         conn.disconnect()
         return patchBusTelemetryRest(prefs, busId, payload, retriedAuth = true)
       }
-      prefs.edit().putString("lastError", "Firebase HTTP $code").apply()
+      val errMsg = "Firebase HTTP $code\${if (errSnippet.isNotEmpty()) ": \${errSnippet.take(80)}" else ""}"
+      appendDebugLog(prefs, "UPLOAD_ERR: $errMsg")
+      prefs.edit().putString("lastError", errMsg).apply()
       return false
     } catch (e: Throwable) {
-      prefs.edit().putString("lastError", e.message ?: "Offline waiting for signal").apply()
+      val ioMsg = "\${e.javaClass.simpleName}: \${e.message ?: "Network unreachable"}"
+      appendDebugLog(prefs, "UPLOAD_IO_ERR: $ioMsg")
+      prefs.edit().putString("lastError", ioMsg).apply()
       return false
     } finally {
       conn?.disconnect()
@@ -1216,6 +1385,8 @@ function withDriverNativeGpsService(config) {
 
     manifest['uses-permission'] = manifest['uses-permission'] || [];
     const requiredPerms = [
+      'android.permission.INTERNET',
+      'android.permission.ACCESS_NETWORK_STATE',
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.ACCESS_BACKGROUND_LOCATION',

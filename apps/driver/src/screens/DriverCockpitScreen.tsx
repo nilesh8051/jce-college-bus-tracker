@@ -672,6 +672,31 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
               : 'Never'}
           </Text>
         </View>
+        <View style={styles.diagRow}>
+          <Text style={styles.diagKey}>Native WakeLock &amp; HTTP:</Text>
+          <Text style={styles.diagVal}>
+            {cockpit.snapshot.wakeLockHeld ? 'WAKELOCK HELD' : 'IDLE'} •{' '}
+            {cockpit.snapshot.lastHttpCode ? `HTTP ${cockpit.snapshot.lastHttpCode}` : '--'}
+          </Text>
+        </View>
+        {cockpit.snapshot.lastError ? (
+          <View style={styles.diagRow}>
+            <Text style={styles.diagKey}>Debug Status / Error:</Text>
+            <Text style={[styles.diagVal, { color: '#FCA5A5', flex: 1, textAlign: 'right' }]}>
+              {cockpit.snapshot.lastError}
+            </Text>
+          </View>
+        ) : null}
+        {cockpit.snapshot.debugLog ? (
+          <View style={{ marginTop: 8, backgroundColor: '#020617', borderRadius: 8, padding: 8, borderWidth: 1, borderColor: '#1E293B' }}>
+            <Text style={[styles.diagKey, { marginBottom: 4, color: JCE_COLORS.goldBright }]}>
+              NATIVE SERVICE LOG (RECENT EVENTS):
+            </Text>
+            <Text style={{ fontSize: 10, color: '#CBD5E1', lineHeight: 15 }}>
+              {cockpit.snapshot.debugLog}
+            </Text>
+          </View>
+        ) : null}
 
         {!cockpit.batteryUnrestricted ? (
           <JceButton

@@ -39,6 +39,9 @@ export interface NativeDriverSnapshotPayload {
   maxTripSpeedKmh: number;
   transmissionState: DriverTelemetrySnapshot['transmissionState'];
   lastError: string | null;
+  wakeLockHeld?: boolean;
+  lastHttpCode?: number | null;
+  debugLog?: string | null;
 }
 
 interface JceDriverGpsNativeInterface {
@@ -94,6 +97,12 @@ export function mapNativeToSnapshot(
     maxTripSpeedKmh: raw.maxTripSpeedKmh || 0,
     transmissionState: raw.transmissionState || 'IDLE',
     lastError: raw.lastError || null,
+    wakeLockHeld: Boolean(raw.wakeLockHeld),
+    lastHttpCode:
+      typeof raw.lastHttpCode === 'number' && raw.lastHttpCode > 0
+        ? raw.lastHttpCode
+        : null,
+    debugLog: raw.debugLog || '',
   };
 }
 

@@ -44,6 +44,9 @@ export interface DriverTelemetrySnapshot {
     | 'FAILED'
     | 'STOPPED';
   lastError: string | null;
+  wakeLockHeld?: boolean;
+  lastHttpCode?: number | null;
+  debugLog?: string;
 }
 
 export interface DriverTransportAdapter {
@@ -77,6 +80,9 @@ export function createInitialTelemetrySnapshot(): DriverTelemetrySnapshot {
     maxTripSpeedKmh: 0,
     transmissionState: 'IDLE',
     lastError: null,
+    wakeLockHeld: false,
+    lastHttpCode: null,
+    debugLog: '',
   };
 }
 

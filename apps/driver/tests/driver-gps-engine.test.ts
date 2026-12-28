@@ -196,9 +196,16 @@ test('native GPS service plugin enforces WakeLock, START_STICKY, dual provider, 
   assert.ok(pluginSrc.includes('return START_STICKY'));
   assert.ok(pluginSrc.includes("'android:foregroundServiceType': 'location'"));
   assert.ok(pluginSrc.includes('android.permission.WAKE_LOCK'));
+  assert.ok(pluginSrc.includes('android.permission.INTERNET'));
+  assert.ok(pluginSrc.includes('android.permission.ACCESS_NETWORK_STATE'));
   assert.ok(pluginSrc.includes('android.permission.FOREGROUND_SERVICE_LOCATION'));
   assert.ok(pluginSrc.includes('android.permission.ACCESS_BACKGROUND_LOCATION'));
   assert.ok(pluginSrc.includes('LocationManager.GPS_PROVIDER'));
+  assert.ok(pluginSrc.includes('ACTION_LOCATION_RESULT'));
+  assert.ok(pluginSrc.includes('ACTION_WATCHDOG_ALARM'));
+  assert.ok(pluginSrc.includes('IMPORTANCE_DEFAULT'));
+  assert.ok(pluginSrc.includes('appendDebugLog'));
+  assert.ok(pluginSrc.includes('debugLogRingJson'));
   assert.ok(pluginSrc.includes('evaluateAndReportRushDriving'));
   assert.ok(pluginSrc.includes('/alerts/rushDriving/'));
   assert.ok(pluginSrc.includes('/settings/rushDriving.json'));
