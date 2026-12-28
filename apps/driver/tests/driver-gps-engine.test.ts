@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import {
   JCE_CAMPUS_COORDS,
   MemoryQueueStorage,
@@ -214,4 +215,31 @@ test('native GPS service plugin enforces WakeLock, START_STICKY, dual provider, 
     fs.readFileSync(path.join(rootDir, 'apps/driver/package.json'), 'utf8')
   );
   assert.ok(driverPkg.expo.autolinking.exclude.includes('expo-dev-client'));
+
+  // Validate generated Kotlin files have no broken multi-line string literals or unbalanced braces
+  const svcStart = pluginSrc.indexOf('function buildServiceKotlin');
+  const modStart = pluginSrc.indexOf('function buildModuleKotlin');
+  const pkgStart = pluginSrc.indexOf('function buildPackageKotlin');
+  const jsDocStart = pluginSrc.indexOf('/**', pkgStart);
+  const generated = [
+    vm.runInNewContext(`${pluginSrc.slice(svcStart, modStart)}; buildServiceKotlin('com.jce.bustracker.driver');`) as string,
+    vm.runInNewContext(`${pluginSrc.slice(modStart, pkgStart)}; buildModuleKotlin('com.jce.bustracker.driver');`) as string,
+    vm.runInNewContext(`${pluginSrc.slice(pkgStart, jsDocStart)}; buildPackageKotlin('com.jce.bustracker.driver');`) as string,
+  ];
+  for (const kt of generated) {
+    let depth = 0;
+    for (const line of kt.split('\n')) {
+      const clean = line.replace(/\\"/g, '');
+      const quotes = (clean.match(/"/g) || []).length;
+      assert.equal(quotes % 2, 0, `Unclosed string literal in generated Kotlin: ${line}`);
+
+      // Strip strings & // line comments before counting braces
+      const noStrings = clean.replace(/"[^"]*"/g, '').replace(/\/\/.*$/, '');
+      for (const ch of noStrings) {
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+      }
+    }
+    assert.equal(depth, 0, 'Unbalanced braces in generated Kotlin');
+  }
 });

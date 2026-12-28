@@ -140,7 +140,7 @@ class JceDriverGpsService : Service() {
       }
       val sb = StringBuilder()
       for (i in (ringArr.length() - 1) downTo 0) {
-        if (sb.isNotEmpty()) sb.append("\n")
+        if (sb.isNotEmpty()) sb.append("\\n")
         sb.append(ringArr.optString(i, ""))
       }
       obj.put("debugLog", sb.toString())
