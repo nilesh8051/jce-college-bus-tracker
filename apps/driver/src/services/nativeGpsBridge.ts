@@ -61,6 +61,7 @@ interface JceDriverGpsNativeInterface {
   getSnapshot(): Promise<NativeDriverSnapshotPayload>;
   isIgnoringBatteryOptimizations(): Promise<boolean>;
   requestIgnoreBatteryOptimizations(): Promise<boolean>;
+  ensureDeviceLocationEnabled(): Promise<boolean>;
 }
 
 const nativeMod = NativeModules.JceDriverGps as
@@ -158,4 +159,11 @@ export async function isBatteryOptimizationIgnored(): Promise<boolean> {
 export async function requestIgnoreBatteryOptimization(): Promise<boolean> {
   if (!nativeMod) return true;
   return nativeMod.requestIgnoreBatteryOptimizations();
+}
+
+export async function ensureNativeDeviceLocationEnabled(): Promise<boolean> {
+  if (Platform.OS !== 'android' || !nativeMod || typeof nativeMod.ensureDeviceLocationEnabled !== 'function') {
+    return true;
+  }
+  return nativeMod.ensureDeviceLocationEnabled();
 }

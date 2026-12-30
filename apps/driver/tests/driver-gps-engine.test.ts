@@ -204,12 +204,25 @@ test('native GPS service plugin enforces WakeLock, START_STICKY, dual provider, 
   assert.ok(pluginSrc.includes('LocationManager.GPS_PROVIDER'));
   assert.ok(pluginSrc.includes('ACTION_LOCATION_RESULT'));
   assert.ok(pluginSrc.includes('ACTION_WATCHDOG_ALARM'));
+  assert.ok(pluginSrc.includes('ACTION_SCREEN_OFF'));
+  assert.ok(pluginSrc.includes('JceDriverAlarmReceiver'));
+  assert.ok(pluginSrc.includes('LocationServices.getSettingsClient'));
+  assert.ok(pluginSrc.includes('ResolvableApiException'));
+  assert.ok(pluginSrc.includes('startResolutionForResult'));
+  assert.ok(pluginSrc.includes('sanitizeLogMessage'));
   assert.ok(pluginSrc.includes('IMPORTANCE_DEFAULT'));
   assert.ok(pluginSrc.includes('appendDebugLog'));
   assert.ok(pluginSrc.includes('debugLogRingJson'));
   assert.ok(pluginSrc.includes('evaluateAndReportRushDriving'));
   assert.ok(pluginSrc.includes('/alerts/rushDriving/'));
   assert.ok(pluginSrc.includes('/settings/rushDriving.json'));
+
+  const securityPlugin = fs.readFileSync(
+    path.join(rootDir, 'scripts/withSecurityHardening.js'),
+    'utf8'
+  );
+  assert.ok(securityPlugin.includes('android:allowBackup'));
+  assert.ok(securityPlugin.includes('android:usesCleartextTraffic'));
 
   const driverPkg = JSON.parse(
     fs.readFileSync(path.join(rootDir, 'apps/driver/package.json'), 'utf8')
@@ -219,11 +232,13 @@ test('native GPS service plugin enforces WakeLock, START_STICKY, dual provider, 
   // Validate generated Kotlin files have no broken multi-line string literals or unbalanced braces
   const svcStart = pluginSrc.indexOf('function buildServiceKotlin');
   const modStart = pluginSrc.indexOf('function buildModuleKotlin');
+  const alarmStart = pluginSrc.indexOf('function buildAlarmReceiverKotlin');
   const pkgStart = pluginSrc.indexOf('function buildPackageKotlin');
   const jsDocStart = pluginSrc.indexOf('/**', pkgStart);
   const generated = [
     vm.runInNewContext(`${pluginSrc.slice(svcStart, modStart)}; buildServiceKotlin('com.jce.bustracker.driver');`) as string,
-    vm.runInNewContext(`${pluginSrc.slice(modStart, pkgStart)}; buildModuleKotlin('com.jce.bustracker.driver');`) as string,
+    vm.runInNewContext(`${pluginSrc.slice(modStart, alarmStart)}; buildModuleKotlin('com.jce.bustracker.driver');`) as string,
+    vm.runInNewContext(`${pluginSrc.slice(alarmStart, pkgStart)}; buildAlarmReceiverKotlin('com.jce.bustracker.driver');`) as string,
     vm.runInNewContext(`${pluginSrc.slice(pkgStart, jsDocStart)}; buildPackageKotlin('com.jce.bustracker.driver');`) as string,
   ];
   for (const kt of generated) {

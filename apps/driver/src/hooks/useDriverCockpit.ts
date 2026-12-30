@@ -31,6 +31,7 @@ import {
   flushQueuedPoints,
 } from '../services/gpsEngine';
 import {
+  ensureNativeDeviceLocationEnabled,
   flushNativeDriverGpsQueue,
   getNativeDriverGpsSnapshot,
   isBatteryOptimizationIgnored,
@@ -488,6 +489,15 @@ export function useDriverCockpit(driver: {
 
       const ok = await ensurePermissions();
       if (!ok) {
+        setBusy(false);
+        return;
+      }
+
+      const locationOn = await ensureNativeDeviceLocationEnabled().catch(() => false);
+      if (!locationOn) {
+        setStatusError(
+          'Device Location (GPS) must be turned ON to start a trip. Please enable Location and tap Start Trip again.'
+        );
         setBusy(false);
         return;
       }

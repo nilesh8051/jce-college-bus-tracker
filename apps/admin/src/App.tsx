@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import * as Notifications from 'expo-notifications';
@@ -11,7 +11,9 @@ import { AdminProfile, registerGa4EventHandler, trackAppEvent } from '@jce/commo
 import {
   AdminVerificationResult,
   initFirebaseAuthForReactNative,
+  registerAdminPushToken,
   subscribeToAuthState,
+  unregisterAdminPushToken,
   verifyAdminAccess,
 } from '@jce/firebase';
 import {
@@ -42,6 +44,8 @@ Notifications.setNotificationHandler({
 });
 
 type AdminTab = 'overview' | 'map' | 'fleet' | 'people' | 'system';
+const ADMIN_DEVICE_ID_KEY = 'jce_admin_push_device_id_v1';
+const ADMIN_MONITOR_STICKY_ID = 'jce-admin-fleet-monitor';
 
 const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -51,6 +55,89 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
     data.students.filter((s) => s.approvalStatus === 'pending').length +
     data.drivers.filter((d) => d.approvalStatus === 'pending').length;
   const unreadRushAlerts = data.rushAlerts.filter((a) => a.status === 'unread').length;
+  const liveBusCount = data.buses.filter(
+    (b) =>
+      b.status === 'live' &&
+      typeof b.timestamp === 'number' &&
+      data.nowMs - b.timestamp <= (data.systemConfig.liveThresholdMs ?? 30000)
+  ).length;
+  const lastMonitorNotifKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    let active = true;
+    let registeredDeviceId: string | null = null;
+
+    (async () => {
+      try {
+        let deviceId = await AsyncStorage.getItem(ADMIN_DEVICE_ID_KEY);
+        if (!deviceId) {
+          deviceId = `admin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          await AsyncStorage.setItem(ADMIN_DEVICE_ID_KEY, deviceId);
+        }
+        registeredDeviceId = deviceId;
+
+        const perm = await Notifications.getPermissionsAsync();
+        if (perm.status !== 'granted') {
+          const nextPerm = await Notifications.requestPermissionsAsync();
+          if (nextPerm.status !== 'granted') return;
+        }
+
+        let projectId: string | undefined;
+        try {
+          const Constants = require('expo-constants')?.default;
+          projectId =
+            Constants?.expoConfig?.extra?.eas?.projectId ||
+            Constants?.easConfig?.projectId ||
+            undefined;
+        } catch {
+          projectId = undefined;
+        }
+
+        const tokenRes = await Notifications.getExpoPushTokenAsync(
+          projectId ? { projectId } : undefined
+        );
+        if (active && tokenRes?.data) {
+          await registerAdminPushToken(admin.uid, deviceId, tokenRes.data, Platform.OS);
+        }
+      } catch {
+        // Optional remote push token gracefully falls back to in-app RTDB notifications
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (registeredDeviceId) {
+        unregisterAdminPushToken(admin.uid, registeredDeviceId).catch(() => { });
+      }
+      Notifications.dismissNotificationAsync(ADMIN_MONITOR_STICKY_ID).catch(() => { });
+    };
+  }, [admin.uid]);
+
+  useEffect(() => {
+    const key = `${liveBusCount}|${unreadRushAlerts}|${data.isConnected}`;
+    if (lastMonitorNotifKeyRef.current === key) return;
+    lastMonitorNotifKeyRef.current = key;
+
+    const title =
+      unreadRushAlerts > 0
+        ? `Fleet Monitor • ${unreadRushAlerts} Safety Alert${unreadRushAlerts === 1 ? '' : 's'}`
+        : 'JCE Fleet Monitor Active';
+    const body = data.isConnected
+      ? `${liveBusCount} live bus${liveBusCount === 1 ? '' : 'es'} • Monitoring fleet safety`
+      : 'Offline — waiting for network connection';
+
+    Notifications.scheduleNotificationAsync({
+      identifier: ADMIN_MONITOR_STICKY_ID,
+      content: {
+        title,
+        body,
+        sticky: true,
+        autoDismiss: false,
+        sound: false,
+      },
+      trigger: Platform.OS === 'android' ? { channelId: 'admin-fleet-monitor' } : null,
+    }).catch(() => { });
+  }, [liveBusCount, unreadRushAlerts, data.isConnected]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -149,6 +236,7 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
             onRefreshTrips={() => data.refreshAnalyticsAndTrips()}
             onUpdateSystemLocal={data.setSystemConfig}
             onUpdateRushSettingsLocal={data.setRushSettings}
+            onClearAllRushAlerts={data.clearAllRushAlerts}
             onLogAction={data.logAction}
           />
         )}
@@ -205,14 +293,37 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => {});
-    Notifications.requestPermissionsAsync().catch(() => {});
+    SplashScreen.hideAsync().catch(() => { });
+    (async () => {
+      try {
+        await Notifications.requestPermissionsAsync();
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync('rush-driving-alerts', {
+            name: 'Rush Driving Safety Alerts',
+            importance: Notifications.AndroidImportance.MAX,
+            sound: 'default',
+            enableVibrate: true,
+            vibrationPattern: [0, 300, 140, 300],
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          });
+          await Notifications.setNotificationChannelAsync('admin-fleet-monitor', {
+            name: 'Fleet Monitor Status',
+            importance: Notifications.AndroidImportance.LOW,
+            sound: null,
+            enableVibrate: false,
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          });
+        }
+      } catch {
+        // Channel registration optional
+      }
+    })();
     initFirebaseAuthForReactNative(AsyncStorage);
     try {
       const { getAnalytics, logEvent } = require('@react-native-firebase/analytics');
       const analyticsInstance = getAnalytics();
       registerGa4EventHandler((eventName, params) => {
-        Promise.resolve(logEvent(analyticsInstance, eventName, params)).catch(() => {});
+        Promise.resolve(logEvent(analyticsInstance, eventName, params)).catch(() => { });
       });
     } catch {
       // Optional native GA4 falls back cleanly to Umami when google-services.json is absent
@@ -234,33 +345,33 @@ export default function App() {
   return (
     <AppErrorBoundary appName="JCE Fleet Admin">
       <SafeAreaProvider>
-      <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
-        <OfflineBanner visible={!isNetOnline} />
+        <SafeAreaView style={styles.safeRoot} edges={['top', 'bottom']}>
+          <StatusBar style="dark" />
+          <OfflineBanner visible={!isNetOnline} />
 
-        {!authReady ? (
-          <LoadingState message="Verifying Super Admin authorization..." />
-        ) : !user ? (
-          <AdminAuthScreen />
-        ) : !adminCheck?.isAuthorized || !adminCheck.profile ? (
-          <AdminAuthScreen
-            unauthorizedMessage={
-              adminCheck?.errorMessage || 'Unauthorized account.'
-            }
-            signedInUid={user.uid}
-            signedInEmail={user.email}
-          />
-        ) : (
-          <AdminDashboardShell admin={adminCheck.profile} />
-        )}
+          {!authReady ? (
+            <LoadingState message="Verifying Super Admin authorization..." />
+          ) : !user ? (
+            <AdminAuthScreen />
+          ) : !adminCheck?.isAuthorized || !adminCheck.profile ? (
+            <AdminAuthScreen
+              unauthorizedMessage={
+                adminCheck?.errorMessage || 'Unauthorized account.'
+              }
+              signedInUid={user.uid}
+              signedInEmail={user.email}
+            />
+          ) : (
+            <AdminDashboardShell admin={adminCheck.profile} />
+          )}
 
-        {showSplash ? (
-          <BrandedSplashOverlay
-            subtitle="SUPER ADMIN • CONTROL CENTER"
-            onFinish={() => setShowSplash(false)}
-          />
-        ) : null}
-      </SafeAreaView>
+          {showSplash ? (
+            <BrandedSplashOverlay
+              subtitle="SUPER ADMIN • CONTROL CENTER"
+              onFinish={() => setShowSplash(false)}
+            />
+          ) : null}
+        </SafeAreaView>
       </SafeAreaProvider>
     </AppErrorBoundary>
   );

@@ -65,12 +65,38 @@ export default function App() {
     radiusMeters: 1000,
   });
   const [isNetOnline, setIsNetOnline] = useState<boolean>(true);
+  const lastStickyKeyRef = React.useRef<string>('');
 
   useEffect(() => {
     const netUnsub = NetInfo.addEventListener((state) => {
       setIsNetOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
     });
     return () => netUnsub();
+  }, []);
+
+  useEffect(() => {
+    const setupChannels = async () => {
+      try {
+        const NotificationsModule = await import('expo-notifications');
+        const perm = await NotificationsModule.getPermissionsAsync();
+        if (perm.status === 'undetermined') {
+          await NotificationsModule.requestPermissionsAsync();
+        }
+        const { Platform } = await import('react-native');
+        if (Platform.OS === 'android') {
+          await NotificationsModule.setNotificationChannelAsync('student-bus-tracking', {
+            name: 'Live Bus Tracking',
+            importance: NotificationsModule.AndroidImportance.LOW,
+            sound: null,
+            enableVibrate: false,
+            lockscreenVisibility: NotificationsModule.AndroidNotificationVisibility.PUBLIC,
+          });
+        }
+      } catch {
+        // Notification setup is optional
+      }
+    };
+    setupChannels();
   }, []);
 
   useEffect(() => {
@@ -195,6 +221,80 @@ export default function App() {
     handleSelectBus(busId);
     setActiveTab('map');
   };
+
+  useEffect(() => {
+    const STICKY_ID = 'jce-student-active-tracking';
+    const isActive = Boolean(
+      authUser &&
+        studentProfile &&
+        studentProfile.approvalStatus !== 'pending' &&
+        studentProfile.approvalStatus !== 'rejected' &&
+        studentProfile.active !== false &&
+        !isMaintenance &&
+        selectedBusId
+    );
+
+    if (!isActive) {
+      if (lastStickyKeyRef.current !== '') {
+        lastStickyKeyRef.current = '';
+        import('expo-notifications')
+          .then((N) => N.dismissNotificationAsync(STICKY_ID))
+          .catch(() => {});
+      }
+      return;
+    }
+
+    const activeBus = transit.busMap[selectedBusId];
+    if (!activeBus) return;
+
+    const liveMs = transit.systemConfig.liveThresholdMs ?? 30000;
+    const staleMs = transit.systemConfig.staleThresholdMs ?? 120000;
+    const status =
+      activeBus.status === 'live' &&
+      typeof activeBus.timestamp === 'number' &&
+      transit.nowMs - activeBus.timestamp <= liveMs
+        ? 'Live'
+        : activeBus.status === 'live' &&
+            typeof activeBus.timestamp === 'number' &&
+            transit.nowMs - activeBus.timestamp <= staleMs
+          ? 'Signal Delayed'
+          : 'Offline';
+
+    const busLabel = activeBus.name || selectedBusId.replace('_', ' ');
+    const routeLabel = activeBus.route || 'Campus Route';
+    const nextKey = `${selectedBusId}|${status}|${routeLabel}`;
+    if (lastStickyKeyRef.current === nextKey) return;
+    lastStickyKeyRef.current = nextKey;
+
+    (async () => {
+      try {
+        const N = await import('expo-notifications');
+        const { Platform } = await import('react-native');
+        await N.scheduleNotificationAsync({
+          identifier: STICKY_ID,
+          content: {
+            title: `Tracking ${busLabel} — ${status}`,
+            body: routeLabel,
+            sticky: true,
+            autoDismiss: false,
+            sound: false,
+          },
+          trigger: Platform.OS === 'android' ? { channelId: 'student-bus-tracking' } : null,
+        });
+      } catch {
+        // Ignore on devices blocking notifications
+      }
+    })();
+  }, [
+    authUser,
+    studentProfile,
+    isMaintenance,
+    selectedBusId,
+    transit.busMap,
+    transit.nowMs,
+    transit.systemConfig.liveThresholdMs,
+    transit.systemConfig.staleThresholdMs,
+  ]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {

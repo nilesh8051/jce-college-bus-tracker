@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Vibration } from 'react-native';
+import { AppState, Platform, Vibration } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import * as Notifications from 'expo-notifications';
 import {
@@ -21,6 +21,7 @@ import {
 import {
   appendAuditLog,
   buildDefaultBusMap,
+  clearAllRushDrivingAlerts,
   DEFAULT_SYSTEM_CONFIG,
   fetchDailyAnalytics,
   fetchDailyAnalyticsRange,
@@ -156,7 +157,10 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
                   body: `${latest.driverName} reached ${latest.speedKmh} km/h (limit ${latest.limitKmh} km/h).`,
                   sound: true,
                 },
-                trigger: null,
+                trigger:
+                  Platform.OS === 'android'
+                    ? { channelId: 'rush-driving-alerts' }
+                    : null,
               }).catch(() => {});
             }
           },
@@ -198,6 +202,19 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  const clearAllRushAlerts = useCallback(async () => {
+    const previous = rushAlerts;
+    setRushAlerts([]);
+    seenRushIdsRef.current.clear();
+    try {
+      await clearAllRushDrivingAlerts();
+    } catch (err) {
+      setRushAlerts(previous);
+      previous.forEach((a) => seenRushIdsRef.current.add(a.id));
+      throw err;
+    }
+  }, [rushAlerts]);
 
   const logAction = useCallback(
     async (action: string, target: string, details?: string) => {
@@ -241,6 +258,7 @@ export function useAdminDashboardData(admin: AdminProfile | null) {
     selectedDateKey,
     setSelectedDateKey,
     refreshAnalyticsAndTrips,
+    clearAllRushAlerts,
     logAction,
   };
 }

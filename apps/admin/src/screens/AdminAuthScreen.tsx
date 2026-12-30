@@ -76,11 +76,10 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
           <Text style={styles.blockedText}>
             Signed in as: {signedInEmail || 'Unknown'}
           </Text>
-          <Text style={styles.uidBox}>UID: {signedInUid}</Text>
           <Text style={styles.blockedHint}>
             For security, admin privileges cannot be granted from this app.
-            An existing owner must register this UID under /admins/{'{uid}'} in
-            Firebase Console with role: "super_admin" and active: true.
+            An existing owner must authorize this account in the transport
+            administration directory before access is enabled.
           </Text>
           <JceButton
             title="Sign Out"

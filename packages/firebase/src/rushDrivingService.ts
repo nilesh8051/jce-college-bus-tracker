@@ -87,7 +87,7 @@ export async function publishRushDrivingAlert(
     driverUid: input.driverUid || '',
     driverName: input.driverName || 'Driver',
     routeName: input.routeName || '',
-    speedKmh: Math.min(250, Math.max(0, Math.round(input.speedKmh))),
+    speedKmh: Math.min(150, Math.max(0, Math.round(input.speedKmh))),
     limitKmh: Math.min(200, Math.max(10, Math.round(input.limitKmh))),
     alertType: input.alertType || 'overspeed',
     lat: typeof input.lat === 'number' ? Number(input.lat.toFixed(6)) : null,
@@ -143,5 +143,48 @@ export async function deleteRushDrivingAlert(alertId: string): Promise<void> {
 
 export async function clearAllRushDrivingAlerts(): Promise<void> {
   const db = getFirebaseDb();
-  await remove(ref(db, 'alerts/rushDriving'));
+  const rootRef = ref(db, 'alerts/rushDriving');
+  try {
+    await remove(rootRef);
+  } catch (err) {
+    // Fallback if parent node write rule is not yet deployed: delete all child alert nodes atomically.
+    const snap = await get(rootRef);
+    if (!snap.exists()) return;
+    const val = snap.val() as Record<string, unknown>;
+    const updates: Record<string, null> = {};
+    for (const key of Object.keys(val)) {
+      if (key) updates[key] = null;
+    }
+    if (Object.keys(updates).length > 0) {
+      await update(rootRef, updates);
+    } else {
+      throw err;
+    }
+  }
+}
+
+export async function registerAdminPushToken(
+  uid: string,
+  deviceId: string,
+  token: string,
+  platform: string
+): Promise<void> {
+  if (!uid || !deviceId || !token) return;
+  const db = getFirebaseDb();
+  const safeDeviceId = deviceId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'device';
+  await set(ref(db, `adminTokens/${uid}/${safeDeviceId}`), {
+    token,
+    platform,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function unregisterAdminPushToken(
+  uid: string,
+  deviceId: string
+): Promise<void> {
+  if (!uid || !deviceId) return;
+  const db = getFirebaseDb();
+  const safeDeviceId = deviceId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'device';
+  await remove(ref(db, `adminTokens/${uid}/${safeDeviceId}`));
 }

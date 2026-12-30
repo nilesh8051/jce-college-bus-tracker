@@ -4,6 +4,7 @@
     "ignore": [
       "firebase.json",
       "database.rules.json",
+      "functions/**",
       "**/.*",
       "**/node_modules/**",
       "README.md"
@@ -11,5 +12,8 @@
   },
   "database": {
     "rules": "database.rules.json"
+  },
+  "functions": {
+    "source": "functions"
   }
 }

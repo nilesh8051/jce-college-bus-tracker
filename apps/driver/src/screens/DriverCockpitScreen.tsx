@@ -109,6 +109,8 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
   const [selectedBusId, setSelectedBusId] = useState(
     lookup.profile?.busId || authorizedBusIds[0] || ''
   );
+  const [devTapCount, setDevTapCount] = useState(0);
+  const [showDevDiagnostics, setShowDevDiagnostics] = useState(false);
   const [selectedRoute, setSelectedRoute] = useState(
     lookup.route || (selectedBusId && mergedRoutesMap[selectedBusId]?.routeName) || 'Assigned Route'
   );
@@ -298,7 +300,7 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
           <Text style={styles.routeText}>
             {isRegistered
               ? `Active Route: ${displayedRoute}`
-              : `UID: ${uid}`}
+              : 'Awaiting Fleet Admin bus assignment'}
           </Text>
           <Text style={styles.driverEmail}>{email}</Text>
         </View>
@@ -672,30 +674,45 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
               : 'Never'}
           </Text>
         </View>
-        <View style={styles.diagRow}>
-          <Text style={styles.diagKey}>Native WakeLock &amp; HTTP:</Text>
-          <Text style={styles.diagVal}>
-            {cockpit.snapshot.wakeLockHeld ? 'WAKELOCK HELD' : 'IDLE'} •{' '}
-            {cockpit.snapshot.lastHttpCode ? `HTTP ${cockpit.snapshot.lastHttpCode}` : '--'}
-          </Text>
-        </View>
-        {cockpit.snapshot.lastError ? (
+        {!showDevDiagnostics && cockpit.snapshot.lastError ? (
           <View style={styles.diagRow}>
-            <Text style={styles.diagKey}>Debug Status / Error:</Text>
-            <Text style={[styles.diagVal, { color: '#FCA5A5', flex: 1, textAlign: 'right' }]}>
-              {cockpit.snapshot.lastError}
+            <Text style={styles.diagKey}>Sync Status:</Text>
+            <Text style={[styles.diagVal, { color: JCE_COLORS.goldBright, flex: 1, textAlign: 'right' }]}>
+              {cockpit.isOnline
+                ? 'Retrying location upload automatically'
+                : 'Offline — buffering points locally'}
             </Text>
           </View>
         ) : null}
-        {cockpit.snapshot.debugLog ? (
-          <View style={{ marginTop: 8, backgroundColor: '#020617', borderRadius: 8, padding: 8, borderWidth: 1, borderColor: '#1E293B' }}>
-            <Text style={[styles.diagKey, { marginBottom: 4, color: JCE_COLORS.goldBright }]}>
-              NATIVE SERVICE LOG (RECENT EVENTS):
-            </Text>
-            <Text style={{ fontSize: 10, color: '#CBD5E1', lineHeight: 15 }}>
-              {cockpit.snapshot.debugLog}
-            </Text>
-          </View>
+
+        {showDevDiagnostics ? (
+          <>
+            <View style={styles.diagRow}>
+              <Text style={styles.diagKey}>Native WakeLock &amp; HTTP:</Text>
+              <Text style={styles.diagVal}>
+                {cockpit.snapshot.wakeLockHeld ? 'WAKELOCK HELD' : 'IDLE'} •{' '}
+                {cockpit.snapshot.lastHttpCode ? `HTTP ${cockpit.snapshot.lastHttpCode}` : '--'}
+              </Text>
+            </View>
+            {cockpit.snapshot.lastError ? (
+              <View style={styles.diagRow}>
+                <Text style={styles.diagKey}>Debug Status / Error:</Text>
+                <Text style={[styles.diagVal, { color: '#FCA5A5', flex: 1, textAlign: 'right' }]}>
+                  {cockpit.snapshot.lastError}
+                </Text>
+              </View>
+            ) : null}
+            {cockpit.snapshot.debugLog ? (
+              <View style={{ marginTop: 8, backgroundColor: '#020617', borderRadius: 8, padding: 8, borderWidth: 1, borderColor: '#1E293B' }}>
+                <Text style={[styles.diagKey, { marginBottom: 4, color: JCE_COLORS.goldBright }]}>
+                  NATIVE SERVICE LOG (RECENT EVENTS):
+                </Text>
+                <Text style={{ fontSize: 10, color: '#CBD5E1', lineHeight: 15 }}>
+                  {cockpit.snapshot.debugLog}
+                </Text>
+              </View>
+            ) : null}
+          </>
         ) : null}
 
         {!cockpit.batteryUnrestricted ? (
@@ -805,6 +822,25 @@ export const DriverCockpitScreen: React.FC<DriverCockpitScreenProps> = ({
           />
         ) : null}
       </View>
+
+      <TouchableOpacity
+        activeOpacity={0.7}
+        onPress={() => {
+          setDevTapCount((prev) => {
+            const next = prev + 1;
+            if (next >= 5) {
+              setShowDevDiagnostics((v) => !v);
+              return 0;
+            }
+            return next;
+          });
+        }}
+        style={{ alignItems: 'center', paddingVertical: 6 }}
+      >
+        <Text style={{ fontSize: 11, color: JCE_COLORS.darkMuted }}>
+          JCE Driver v2.0.0{showDevDiagnostics ? ' • Diagnostics Unlocked' : ''}
+        </Text>
+      </TouchableOpacity>
 
       <AboutDeveloperCard dark appLabel="JCE Driver App" />
     </ScrollView>

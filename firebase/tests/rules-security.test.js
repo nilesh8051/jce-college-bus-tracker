@@ -69,9 +69,19 @@ test('rushDriving settings and alerts enforce admin-only reads/settings and appr
 
   assert.ok(rules.alerts && rules.alerts.rushDriving);
   assert.match(rules.alerts.rushDriving['.read'], /admins.*active.*=== true/);
+  assert.match(rules.alerts.rushDriving['.write'], /admins.*active.*=== true/);
   assert.ok(Array.isArray(rules.alerts.rushDriving['.indexOn']));
   const alertWrite = rules.alerts.rushDriving.$alertId['.write'];
   assert.match(alertWrite, /drivers.*approvalStatus.*!== 'pending'/);
   assert.match(alertWrite, /status.*=== 'unread'/);
   assert.match(alertWrite, /!data\.exists\(\)/);
+  assert.match(rules.alerts.rushDriving.$alertId['.validate'], /<= 150/);
+});
+
+test('buses enforce speed <= 150 bounds and adminTokens restrict tokens to owning active admin', () => {
+  assert.match(rules.buses.$busId['.validate'], /<= 150/);
+  assert.ok(rules.adminTokens);
+  assert.equal(rules.adminTokens['.read'], false);
+  assert.match(rules.adminTokens.$uid['.read'], /auth\.uid === \$uid/);
+  assert.match(rules.adminTokens.$uid.$deviceId['.write'], /admins.*active.*=== true/);
 });

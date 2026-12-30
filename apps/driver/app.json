@@ -34,6 +34,7 @@
     },
     "plugins": [
       "../../scripts/withStandaloneDebugApk",
+      "../../scripts/withSecurityHardening",
       "../../scripts/withDriverNativeGpsService",
       "../../scripts/withOptionalRnFirebase",
       "@maplibre/maplibre-react-native",

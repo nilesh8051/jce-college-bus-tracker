@@ -17,8 +17,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
@@ -156,11 +158,56 @@ class JceDriverGpsService : Service() {
   private var watchdogExecutor: ScheduledExecutorService? = null
   private var wakeLock: PowerManager.WakeLock? = null
   private var locationCallback: LocationCallback? = null
+  private var screenOffReceiver: BroadcastReceiver? = null
 
   override fun onCreate() {
     super.onCreate()
     fusedClient = LocationServices.getFusedLocationProviderClient(this)
     locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    registerScreenOffReceiver()
+  }
+
+  private fun registerScreenOffReceiver() {
+    if (screenOffReceiver != null) return
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("isTracking", false)) return
+        acquireCpuWakeLock(prefs)
+        scheduleWatchdogAlarm()
+        val lastFix = prefs.getLong("lastFixTime", 0L)
+        val gapMs = if (lastFix > 0L) System.currentTimeMillis() - lastFix else 999_999L
+        appendDebugLog(prefs, "SCREEN_OFF_PULSE (wl=\${wakeLock?.isHeld == true}, fixGap=\${gapMs / 1000}s)")
+        if (gapMs >= 4000L && hasLocationPermission()) {
+          Handler(Looper.getMainLooper()).post {
+            if (prefs.getBoolean("isTracking", false)) {
+              stopFusedLocationStream()
+              startFusedLocationStream(prefs)
+            }
+          }
+          try {
+            fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+              .addOnSuccessListener { loc ->
+                if (loc != null) {
+                  workerExecutor.execute { processNativeFix(prefs, loc) }
+                }
+              }
+          } catch (_: Throwable) {
+          }
+        }
+      }
+    }
+    screenOffReceiver = receiver
+    try {
+      val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+      } else {
+        registerReceiver(receiver, filter)
+      }
+    } catch (_: Throwable) {
+    }
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
@@ -300,9 +347,18 @@ class JceDriverGpsService : Service() {
         }
       }
     } else if (action == ACTION_WATCHDOG_ALARM) {
-      val gapSec = if (prefs.getLong("lastFixTime", 0L) > 0L) ((System.currentTimeMillis() - prefs.getLong("lastFixTime", 0L)) / 1000L) else -1L
+      val gapMs = if (prefs.getLong("lastFixTime", 0L) > 0L) (System.currentTimeMillis() - prefs.getLong("lastFixTime", 0L)) else -1L
+      val gapSec = if (gapMs >= 0L) (gapMs / 1000L) else -1L
       appendDebugLog(prefs, "ALARM_PULSE (fixGap=\${gapSec}s, wl=\${wakeLock?.isHeld == true})")
       if (hasLocationPermission()) {
+        if (gapMs < 0L || gapMs >= 8000L) {
+          Handler(Looper.getMainLooper()).post {
+            if (prefs.getBoolean("isTracking", false)) {
+              stopFusedLocationStream()
+              startFusedLocationStream(prefs)
+            }
+          }
+        }
         try {
           fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
             .addOnSuccessListener { loc ->
@@ -326,6 +382,13 @@ class JceDriverGpsService : Service() {
   override fun onDestroy() {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     appendDebugLog(prefs, "SERVICE_ONDESTROY (tracking=\${prefs.getBoolean("isTracking", false)})")
+    screenOffReceiver?.let { r ->
+      try {
+        unregisterReceiver(r)
+      } catch (_: Throwable) {
+      }
+    }
+    screenOffReceiver = null
     cancelWatchdogAlarm()
     stopFusedLocationStream()
     stopWatchdog()
@@ -336,8 +399,8 @@ class JceDriverGpsService : Service() {
   private fun startAsForegroundService(prefs: android.content.SharedPreferences) {
     val busId = prefs.getString("busId", "BUS") ?: "BUS"
     val routeName = prefs.getString("routeName", "Assigned Route") ?: "Assigned Route"
-    val body = "Broadcasting $routeName GPS every 3s (lock-screen safe)"
-    val notification = buildNotification("JCE Driver • \${busId.replace('_', ' ')} LIVE", body)
+    val body = "Tracking live • $routeName (screen-lock safe)"
+    val notification = buildNotification("Trip Active • \${busId.replace('_', ' ')}", body)
 
     val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
@@ -366,13 +429,13 @@ class JceDriverGpsService : Service() {
     val queued = prefs.getInt("queuedCount", 0)
     val accLabel = if (acc >= 0) "±\${acc}m" else "--"
     val body = if (queued > 0) {
-      "Offline buffered ($queued pts) • $speed km/h • $accLabel"
+      "Offline — buffering ($queued pts) • $speed km/h • $accLabel"
     } else {
-      "LIVE • $speed km/h • $accLabel • $count uploads"
+      "Tracking live • $speed km/h • $accLabel • $count uploads"
     }
     mgr.notify(
       NOTIFICATION_ID,
-      buildNotification("JCE Driver • \${busId.replace('_', ' ')} LIVE", body)
+      buildNotification("Trip Active • \${busId.replace('_', ' ')}", body)
     )
   }
 
@@ -440,11 +503,20 @@ class JceDriverGpsService : Service() {
     prefs?.edit()?.putBoolean("wakeLockHeld", false)?.apply()
   }
 
+  private fun sanitizeLogMessage(raw: String): String {
+    return raw
+      .replace(Regex("([?&]auth=)[^&\\\\s]+"), "$1[REDACTED]")
+      .replace(Regex("(refresh_token=|key=)[^&\\\\s]+"), "$1[REDACTED]")
+      .replace(Regex("Bearer\\\\s+[A-Za-z0-9._-]+"), "Bearer [REDACTED]")
+      .replace(Regex("AIza[0-9A-Za-z_-]{20,}"), "[API_KEY]")
+  }
+
   private fun appendDebugLog(prefs: android.content.SharedPreferences, msg: String) {
-    Log.i(TAG, msg)
+    val cleanMsg = sanitizeLogMessage(msg)
+    Log.i(TAG, cleanMsg)
     try {
       val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-      val entry = "[$ts] $msg"
+      val entry = "[$ts] $cleanMsg"
       val arr = JSONArray(prefs.getString("debugLogRingJson", "[]") ?: "[]")
       arr.put(entry)
       val capped = if (arr.length() > 15) {
@@ -467,12 +539,12 @@ class JceDriverGpsService : Service() {
   }
 
   private fun getWatchdogAlarmPendingIntent(): PendingIntent {
-    val intent = Intent(this, JceDriverGpsService::class.java).apply {
+    val intent = Intent(this, JceDriverAlarmReceiver::class.java).apply {
       action = ACTION_WATCHDOG_ALARM
     }
     val flags = PendingIntent.FLAG_UPDATE_CURRENT or
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-    return PendingIntent.getService(this, ALARM_REQ_CODE, intent, flags)
+    return PendingIntent.getBroadcast(this, ALARM_REQ_CODE, intent, flags)
   }
 
   private fun scheduleWatchdogAlarm() {
@@ -766,7 +838,7 @@ class JceDriverGpsService : Service() {
       put("latitude", Math.round(lat * 1_000_000.0) / 1_000_000.0)
       put("longitude", Math.round(lng * 1_000_000.0) / 1_000_000.0)
       put("accuracy", accRounded)
-      put("speed", min(250, max(0, speedKmh)))
+      put("speed", min(150, max(0, speedKmh)))
       if (finalHeading >= 0) put("heading", finalHeading) else put("heading", JSONObject.NULL)
       put("timestamp", fixTs)
       put("status", "live")
@@ -924,13 +996,14 @@ class JceDriverGpsService : Service() {
         }
       } else {
         val errTxt = try { conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "" } catch (_: Throwable) { "" }
-        val msg = "TOKEN_REFRESH_ERR HTTP $code: \${errTxt.take(90)}"
+        val msg = sanitizeLogMessage("TOKEN_REFRESH_ERR HTTP $code: \${errTxt.take(90)}")
         appendDebugLog(prefs, msg)
         prefs.edit().putString("lastError", msg).putInt("lastHttpCode", code).apply()
       }
     } catch (e: Throwable) {
-      Log.w(TAG, "Token refresh skipped/offline: \${e.message}")
-      appendDebugLog(prefs, "TOKEN_REFRESH_IO: \${e.javaClass.simpleName}: \${e.message}")
+      val ioMsg = sanitizeLogMessage("TOKEN_REFRESH_IO: \${e.javaClass.simpleName}: \${e.message}")
+      Log.w(TAG, ioMsg)
+      appendDebugLog(prefs, ioMsg)
     } finally {
       conn?.disconnect()
     }
@@ -973,12 +1046,12 @@ class JceDriverGpsService : Service() {
         conn.disconnect()
         return patchBusTelemetryRest(prefs, busId, payload, retriedAuth = true)
       }
-      val errMsg = "Firebase HTTP $code\${if (errSnippet.isNotEmpty()) ": \${errSnippet.take(80)}" else ""}"
+      val errMsg = sanitizeLogMessage("Firebase HTTP $code\${if (errSnippet.isNotEmpty()) ": \${errSnippet.take(80)}" else ""}")
       appendDebugLog(prefs, "UPLOAD_ERR: $errMsg")
       prefs.edit().putString("lastError", errMsg).apply()
       return false
     } catch (e: Throwable) {
-      val ioMsg = "\${e.javaClass.simpleName}: \${e.message ?: "Network unreachable"}"
+      val ioMsg = sanitizeLogMessage("\${e.javaClass.simpleName}: \${e.message ?: "Network unreachable"}")
       appendDebugLog(prefs, "UPLOAD_IO_ERR: $ioMsg")
       prefs.edit().putString("lastError", ioMsg).apply()
       return false
@@ -1065,7 +1138,7 @@ class JceDriverGpsService : Service() {
       put("driverUid", prefs.getString("driverUid", "") ?: "")
       put("driverName", prefs.getString("driverName", "Driver") ?: "Driver")
       put("routeName", prefs.getString("routeName", "") ?: "")
-      put("speedKmh", min(250, max(0, speedKmh)))
+      put("speedKmh", min(150, max(0, speedKmh)))
       put("limitKmh", min(200, max(10, limitKmh)))
       put("alertType", alertType)
       put("lat", Math.round(lat * 1_000_000.0) / 1_000_000.0)
@@ -1134,13 +1207,19 @@ class JceDriverGpsService : Service() {
 function buildModuleKotlin(pkgName) {
   return `package ${pkgName}.gps
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -1149,15 +1228,29 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.LocationSettingsStatusCodes
+import com.google.android.gms.location.Priority
 import org.json.JSONObject
 
 class JceDriverGpsModule(private val reactContext: ReactApplicationContext) :
-  ReactContextBaseJavaModule(reactContext) {
+  ReactContextBaseJavaModule(reactContext), ActivityEventListener {
+
+  companion object {
+    private const val REQUEST_CODE_ENABLE_LOCATION = 84024
+  }
+
+  private var pendingLocationPromptPromise: Promise? = null
 
   override fun getName(): String = "JceDriverGps"
 
   override fun initialize() {
     super.initialize()
+    reactContext.addActivityEventListener(this)
     JceDriverGpsService.snapshotListener = { jsonString ->
       if (reactContext.hasActiveReactInstance()) {
         try {
@@ -1172,8 +1265,104 @@ class JceDriverGpsModule(private val reactContext: ReactApplicationContext) :
   }
 
   override fun invalidate() {
+    reactContext.removeActivityEventListener(this)
+    pendingLocationPromptPromise = null
     JceDriverGpsService.snapshotListener = null
     super.invalidate()
+  }
+
+  override fun onActivityResult(
+    activity: Activity,
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?
+  ) {
+    if (requestCode == REQUEST_CODE_ENABLE_LOCATION) {
+      val pending = pendingLocationPromptPromise
+      pendingLocationPromptPromise = null
+      pending?.resolve(resultCode == Activity.RESULT_OK)
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    // Required by ActivityEventListener
+  }
+
+  @ReactMethod
+  fun ensureDeviceLocationEnabled(promise: Promise) {
+    val fine = ContextCompat.checkSelfPermission(reactContext, Manifest.permission.ACCESS_FINE_LOCATION)
+    val coarse = ContextCompat.checkSelfPermission(reactContext, Manifest.permission.ACCESS_COARSE_LOCATION)
+    if (fine != PackageManager.PERMISSION_GRANTED && coarse != PackageManager.PERMISSION_GRANTED) {
+      promise.resolve(false)
+      return
+    }
+
+    val activity = reactContext.currentActivity
+    if (activity == null) {
+      val lm = reactContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+      val gpsOn = try { lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true } catch (_: Throwable) { false }
+      val netOn = try { lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true } catch (_: Throwable) { false }
+      if (!gpsOn && !netOn) {
+        try {
+          reactContext.startActivity(
+            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          )
+        } catch (_: Throwable) {
+        }
+        promise.resolve(false)
+      } else {
+        promise.resolve(true)
+      }
+      return
+    }
+
+    val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L).build()
+    val settingsReq = LocationSettingsRequest.Builder()
+      .addLocationRequest(request)
+      .setAlwaysShow(true)
+      .build()
+
+    LocationServices.getSettingsClient(activity)
+      .checkLocationSettings(settingsReq)
+      .addOnSuccessListener {
+        val lm = reactContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val gpsOn = try { lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true } catch (_: Throwable) { false }
+        val netOn = try { lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true } catch (_: Throwable) { false }
+        if (gpsOn || netOn) {
+          promise.resolve(true)
+        } else {
+          try {
+            activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+          } catch (_: Throwable) {
+          }
+          promise.resolve(false)
+        }
+      }
+      .addOnFailureListener { exc ->
+        if (exc is ResolvableApiException) {
+          try {
+            pendingLocationPromptPromise?.resolve(false)
+            pendingLocationPromptPromise = promise
+            exc.startResolutionForResult(activity, REQUEST_CODE_ENABLE_LOCATION)
+          } catch (_: IntentSender.SendIntentException) {
+            pendingLocationPromptPromise = null
+            try {
+              activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            } catch (_: Throwable) {
+            }
+            promise.resolve(false)
+          }
+        } else {
+          val statusCode = (exc as? ApiException)?.statusCode
+          if (statusCode == LocationSettingsStatusCodes.SETTINGS_CHANGE_UNAVAILABLE) {
+            try {
+              activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            } catch (_: Throwable) {
+            }
+          }
+          promise.resolve(false)
+        }
+      }
   }
 
   @ReactMethod
@@ -1354,6 +1543,41 @@ class JceDriverGpsModule(private val reactContext: ReactApplicationContext) :
 `;
 }
 
+function buildAlarmReceiverKotlin(pkgName) {
+  return `package ${pkgName}.gps
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+
+class JceDriverAlarmReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent?) {
+    if (intent?.action != JceDriverGpsService.ACTION_WATCHDOG_ALARM) return
+    val prefs = context.getSharedPreferences(JceDriverGpsService.PREFS_NAME, Context.MODE_PRIVATE)
+    if (!prefs.getBoolean("isTracking", false)) return
+
+    try {
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      val bridgeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JceDriver::AlarmBridgeLock")
+      bridgeLock?.setReferenceCounted(false)
+      bridgeLock?.acquire(10_000L)
+    } catch (_: Throwable) {
+    }
+
+    try {
+      val svcIntent = Intent(context, JceDriverGpsService::class.java).apply {
+        action = JceDriverGpsService.ACTION_WATCHDOG_ALARM
+      }
+      ContextCompat.startForegroundService(context, svcIntent)
+    } catch (_: Throwable) {
+    }
+  }
+}
+`;
+}
+
 function buildPackageKotlin(pkgName) {
   return `package ${pkgName}.gps
 
@@ -1414,6 +1638,17 @@ function withDriverNativeGpsService(config) {
             'android:exported': 'false',
             'android:foregroundServiceType': 'location',
             'android:stopWithTask': 'false',
+          },
+        });
+      }
+      app.receiver = app.receiver || [];
+      const receiverName = '.gps.JceDriverAlarmReceiver';
+      if (!app.receiver.some((r) => r.$?.['android:name'] === receiverName)) {
+        app.receiver.push({
+          $: {
+            'android:name': receiverName,
+            'android:enabled': 'true',
+            'android:exported': 'false',
           },
         });
       }
@@ -1485,6 +1720,11 @@ function withDriverNativeGpsService(config) {
       fs.writeFileSync(
         path.join(targetDir, 'JceDriverGpsModule.kt'),
         buildModuleKotlin(pkgName),
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(targetDir, 'JceDriverAlarmReceiver.kt'),
+        buildAlarmReceiverKotlin(pkgName),
         'utf8'
       );
       fs.writeFileSync(

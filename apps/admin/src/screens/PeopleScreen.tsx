@@ -390,7 +390,6 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
               Mobile: {d.phone || '--'}
               {d.licenseId ? ` • ID: ${d.licenseId}` : ''}
             </Text>
-            <Text style={styles.uid}>UID: {d.uid}</Text>
           </View>
           <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
             <Text style={[styles.badgeText, { color: statusBadge.fg }]}>
@@ -883,7 +882,6 @@ export const PeopleScreen: React.FC<PeopleScreenProps> = ({
             <Text style={styles.name}>
               {detailUser?.record.name} ({detailUser?.kind.toUpperCase()})
             </Text>
-            <Text style={styles.meta}>UID: {detailUser?.record.uid}</Text>
             <Text style={styles.meta}>Email: {detailUser?.record.email}</Text>
             <Text style={styles.meta}>Role: {detailUser?.record.role}</Text>
             <Text style={styles.meta}>

@@ -65,6 +65,7 @@ interface SystemLogsScreenProps {
   onRefreshTrips: () => Promise<void>;
   onUpdateSystemLocal: (next: SystemConfig) => void;
   onUpdateRushSettingsLocal?: (next: RushDrivingSettings) => void;
+  onClearAllRushAlerts?: () => Promise<void>;
   onLogAction: (action: string, target: string, details?: string) => Promise<void>;
 }
 
@@ -86,9 +87,11 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
   onRefreshTrips,
   onUpdateSystemLocal,
   onUpdateRushSettingsLocal,
+  onClearAllRushAlerts,
   onLogAction,
 }) => {
   const [subTab, setSubTab] = useState<'analytics' | 'alerts' | 'trips' | 'feedback' | 'config' | 'logs'>(initialSubTab);
+  const [clearingAlerts, setClearingAlerts] = useState(false);
   const [rushEnabled, setRushEnabled] = useState(Boolean(rushSettings.enabled));
   const [rushLimitStr, setRushLimitStr] = useState(String(rushSettings.speedLimitKmh || 60));
   const [rushCooldownStr, setRushCooldownStr] = useState(String(rushSettings.cooldownSeconds || 60));
@@ -213,7 +216,7 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
       onUpdateRushSettingsLocal?.(next);
       await onLogAction(
         'RUSH_DRIVING_LIMITS_UPDATED',
-        'settings/rushDriving',
+        'safety_settings',
         `enabled=${rushEnabled}, limit=${speedLimitKmh} km/h, cooldown=${cooldownSeconds}s`
       );
       trackAppEvent('admin', 'rush_limits_updated', '/system', { speedLimitKmh });
@@ -286,6 +289,7 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
                 </Text>
                 {rushAlerts.length > 0 ? (
                   <TouchableOpacity
+                    disabled={clearingAlerts}
                     onPress={() => {
                       Alert.alert(
                         'Clear All Rush Driving Alerts?',
@@ -296,17 +300,31 @@ export const SystemLogsScreen: React.FC<SystemLogsScreenProps> = ({
                             text: 'Clear All',
                             style: 'destructive',
                             onPress: async () => {
-                              await clearAllRushDrivingAlerts();
-                              await onLogAction('RUSH_ALERTS_CLEARED', 'alerts/rushDriving');
-                              setFeedback('Cleared all rush driving alerts.');
+                              setClearingAlerts(true);
+                              try {
+                                if (onClearAllRushAlerts) {
+                                  await onClearAllRushAlerts();
+                                } else {
+                                  await clearAllRushDrivingAlerts();
+                                }
+                                await onLogAction('RUSH_ALERTS_CLEARED', 'safety_alerts');
+                                setFeedback('Cleared all safety alerts.');
+                              } catch {
+                                Alert.alert(
+                                  'Clear Failed',
+                                  'Could not clear safety alerts. Please check your internet connection and permissions.'
+                                );
+                              } finally {
+                                setClearingAlerts(false);
+                              }
                             },
                           },
                         ]
                       );
                     }}
                   >
-                    <Text style={[styles.refreshText, { color: JCE_COLORS.danger }]}>
-                      Clear All
+                    <Text style={[styles.refreshText, { color: JCE_COLORS.danger, opacity: clearingAlerts ? 0.5 : 1 }]}>
+                      {clearingAlerts ? 'Clearing...' : 'Clear All'}
                     </Text>
                   </TouchableOpacity>
                 ) : null}
