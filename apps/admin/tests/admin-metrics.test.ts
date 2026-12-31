@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   computeAdminOverviewCounts,
   getGpsQualityLabel,
@@ -73,4 +75,22 @@ test('getGpsQualityLabel classifies accuracy bands', () => {
   assert.equal(getGpsQualityLabel(55), 'FAIR');
   assert.equal(getGpsQualityLabel(150), 'POOR');
   assert.equal(getGpsQualityLabel(null), 'NO FIX');
+});
+
+test('apps/admin app.json preserves standalone debug APK bundling, security hardening, and existing assets', () => {
+  const adminRoot = path.resolve(__dirname, '../..');
+  const appJson = JSON.parse(fs.readFileSync(path.join(adminRoot, 'app.json'), 'utf8'));
+  const plugins = appJson.expo?.plugins || [];
+  assert.ok(plugins.includes('../../scripts/withStandaloneDebugApk'));
+  assert.ok(plugins.includes('../../scripts/withSecurityHardening'));
+  assert.ok(plugins.includes('../../scripts/withOptionalRnFirebase'));
+
+  const assetPaths = [
+    appJson.expo?.icon,
+    appJson.expo?.splash?.image,
+    appJson.expo?.android?.adaptiveIcon?.foregroundImage,
+  ].filter(Boolean) as string[];
+  for (const rel of assetPaths) {
+    assert.ok(fs.existsSync(path.join(adminRoot, rel)), `Missing asset file: ${rel}`);
+  }
 });

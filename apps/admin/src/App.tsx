@@ -33,15 +33,19 @@ import { OverviewScreen } from './screens/OverviewScreen';
 import { PeopleScreen } from './screens/PeopleScreen';
 import { SystemLogsScreen } from './screens/SystemLogsScreen';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+} catch {
+  // Notification handler initialization is optional
+}
 
 type AdminTab = 'overview' | 'map' | 'fleet' | 'people' | 'system';
 const ADMIN_DEVICE_ID_KEY = 'jce_admin_push_device_id_v1';
@@ -69,6 +73,7 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
 
     (async () => {
       try {
+        if (Platform.OS === 'web') return;
         let deviceId = await AsyncStorage.getItem(ADMIN_DEVICE_ID_KEY);
         if (!deviceId) {
           deviceId = `admin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -76,11 +81,15 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
         }
         registeredDeviceId = deviceId;
 
+        if (typeof Notifications?.getPermissionsAsync !== 'function') return;
         const perm = await Notifications.getPermissionsAsync();
         if (perm.status !== 'granted') {
+          if (typeof Notifications?.requestPermissionsAsync !== 'function') return;
           const nextPerm = await Notifications.requestPermissionsAsync();
           if (nextPerm.status !== 'granted') return;
         }
+
+        if (typeof Notifications?.getExpoPushTokenAsync !== 'function') return;
 
         let projectId: string | undefined;
         try {
@@ -107,9 +116,19 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
     return () => {
       active = false;
       if (registeredDeviceId) {
-        unregisterAdminPushToken(admin.uid, registeredDeviceId).catch(() => { });
+        try {
+          Promise.resolve(unregisterAdminPushToken(admin.uid, registeredDeviceId)).catch(() => { });
+        } catch {
+          // Ignore cleanup errors
+        }
       }
-      Notifications.dismissNotificationAsync(ADMIN_MONITOR_STICKY_ID).catch(() => { });
+      try {
+        if (typeof Notifications?.dismissNotificationAsync === 'function') {
+          Promise.resolve(Notifications.dismissNotificationAsync(ADMIN_MONITOR_STICKY_ID)).catch(() => { });
+        }
+      } catch {
+        // Ignore cleanup errors
+      }
     };
   }, [admin.uid]);
 
@@ -126,17 +145,25 @@ const AdminDashboardShell: React.FC<{ admin: AdminProfile }> = ({ admin }) => {
       ? `${liveBusCount} live bus${liveBusCount === 1 ? '' : 'es'} • Monitoring fleet safety`
       : 'Offline — waiting for network connection';
 
-    Notifications.scheduleNotificationAsync({
-      identifier: ADMIN_MONITOR_STICKY_ID,
-      content: {
-        title,
-        body,
-        sticky: true,
-        autoDismiss: false,
-        sound: false,
-      },
-      trigger: Platform.OS === 'android' ? { channelId: 'admin-fleet-monitor' } : null,
-    }).catch(() => { });
+    try {
+      if (typeof Notifications?.scheduleNotificationAsync === 'function') {
+        Promise.resolve(
+          Notifications.scheduleNotificationAsync({
+            identifier: ADMIN_MONITOR_STICKY_ID,
+            content: {
+              title,
+              body,
+              sticky: true,
+              autoDismiss: false,
+              sound: false,
+            },
+            trigger: Platform.OS === 'android' ? { channelId: 'admin-fleet-monitor' } : null,
+          })
+        ).catch(() => { });
+      }
+    } catch {
+      // Ignore sticky monitor notification errors
+    }
   }, [liveBusCount, unreadRushAlerts, data.isConnected]);
 
   useEffect(() => {
@@ -293,11 +320,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => { });
+    try {
+      Promise.resolve(SplashScreen.hideAsync()).catch(() => { });
+    } catch {
+      // Splash hide fallback
+    }
     (async () => {
       try {
-        await Notifications.requestPermissionsAsync();
-        if (Platform.OS === 'android') {
+        if (typeof Notifications?.requestPermissionsAsync === 'function') {
+          await Notifications.requestPermissionsAsync();
+        }
+      } catch {
+        // Permission request optional
+      }
+      if (Platform.OS === 'android' && typeof Notifications?.setNotificationChannelAsync === 'function') {
+        try {
           await Notifications.setNotificationChannelAsync('rush-driving-alerts', {
             name: 'Rush Driving Safety Alerts',
             importance: Notifications.AndroidImportance.MAX,
@@ -306,6 +343,10 @@ export default function App() {
             vibrationPattern: [0, 300, 140, 300],
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
+        } catch {
+          // Channel registration optional
+        }
+        try {
           await Notifications.setNotificationChannelAsync('admin-fleet-monitor', {
             name: 'Fleet Monitor Status',
             importance: Notifications.AndroidImportance.LOW,
@@ -313,12 +354,17 @@ export default function App() {
             enableVibrate: false,
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           });
+        } catch {
+          // Channel registration optional
         }
-      } catch {
-        // Channel registration optional
       }
     })();
-    initFirebaseAuthForReactNative(AsyncStorage);
+
+    try {
+      initFirebaseAuthForReactNative(AsyncStorage);
+    } catch {
+      // Handled by subscribeToAuthState error path
+    }
     try {
       const { getAnalytics, logEvent } = require('@react-native-firebase/analytics');
       const analyticsInstance = getAnalytics();
@@ -328,18 +374,33 @@ export default function App() {
     } catch {
       // Optional native GA4 falls back cleanly to Umami when google-services.json is absent
     }
-    trackAppEvent('admin', 'app_opened', '/app');
-    const unsub = subscribeToAuthState(async (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        const res = await verifyAdminAccess(currentUser.uid);
-        setAdminCheck(res);
-      } else {
-        setAdminCheck(null);
-      }
+    try {
+      trackAppEvent('admin', 'app_opened', '/app');
+    } catch {
+      // Analytics non-fatal
+    }
+
+    try {
+      const unsub = subscribeToAuthState(async (currentUser) => {
+        try {
+          setUser(currentUser);
+          if (currentUser) {
+            const res = await verifyAdminAccess(currentUser.uid);
+            setAdminCheck(res);
+          } else {
+            setAdminCheck(null);
+          }
+        } catch {
+          setAdminCheck(null);
+        } finally {
+          setAuthReady(true);
+        }
+      });
+      return unsub;
+    } catch {
       setAuthReady(true);
-    });
-    return unsub;
+      return undefined;
+    }
   }, []);
 
   return (
