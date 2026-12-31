@@ -36,6 +36,12 @@
           "color": "#F5A900"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ba289163-5c62-49dd-87a7-af30a5904d95"
+      }
+    },
+    "owner": "nilesh8051"
   }
 }
